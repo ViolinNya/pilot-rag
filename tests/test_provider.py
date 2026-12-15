@@ -78,6 +78,14 @@ class CompatibleProviderTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ProviderError, "EMBEDDING_INDEX_REVISION"):
                 await retrieve(store, provider, "Refund deadline?", "")
 
+    async def test_refusal_with_citations_remains_unanswered(self):
+        model = model_settings(OPENAI_BASE_URL="https://model.test/v1")
+        provider = self.make_provider(model, lambda _: httpx.Response(200, json={
+            "choices": [{"message": {"content": "An unsupported claim. [1]\nNO_ANSWER"}}],
+        }))
+        reply = await provider.answer("When?", [{"name": "Handbook", "content": "No date given."}], "")
+        self.assertEqual((reply.answer, reply.citations), ("", []))
+
     async def test_connection_reports_chat_and_embeddings_independently(self):
         models = model_settings(OPENAI_BASE_URL="https://model.test/v1")
 
