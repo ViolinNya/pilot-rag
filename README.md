@@ -79,6 +79,7 @@ Set these variables in the template's **Configure** form before the first deploy
 | `OPENAI_BASE_URL` | Chat API base URL, including its `/v1` or other API prefix if applicable | `https://api.openai.com/v1` |
 | `OPENAI_API_KEY` | Bearer key for the chat API. Leave empty for a compatible server that allows unauthenticated requests. | Empty |
 | `CHAT_MODEL` | Model ID accepted by the chat API | `gpt-5.6-luna` |
+| `CHAT_EXTRACTIVE` | Set to `1` to have the chat model select a supporting excerpt and show it verbatim with a citation. This mode requires a provider that accepts JSON Schema structured output, such as a local Ollama server. | Empty |
 | `EMBEDDING_BASE_URL` | Base URL for the embedding API | `OPENAI_BASE_URL` |
 | `EMBEDDING_API_KEY` | Bearer key for embeddings. A different base URL gets its own key. | Chat key when both base URLs match, otherwise empty |
 | `EMBEDDING_MODEL` | Model ID accepted by the embedding API | `text-embedding-3-small` |

@@ -45,6 +45,7 @@ class ModelSettings:
     embeddings: Endpoint = Endpoint(OPENAI_URL, DEFAULT_EMBEDDING_MODEL)
     dimensions: int | None = LEGACY_DIMENSIONS
     index_revision: str = ""
+    extractive_chat: bool = False
 
     @classmethod
     def from_env(cls):
@@ -71,6 +72,7 @@ class ModelSettings:
             embeddings=Endpoint(embedding_url, embedding_model, embedding_key),
             dimensions=dimensions,
             index_revision=os.getenv("EMBEDDING_INDEX_REVISION", "").strip(),
+            extractive_chat=os.getenv("CHAT_EXTRACTIVE", "").strip() == "1",
         )
 
     @property

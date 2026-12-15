@@ -86,6 +86,21 @@ class CompatibleProviderTests(unittest.IsolatedAsyncioTestCase):
         reply = await provider.answer("When?", [{"name": "Handbook", "content": "No date given."}], "")
         self.assertEqual((reply.answer, reply.citations), ("", []))
 
+    async def test_extractive_chat_returns_only_the_selected_source_text(self):
+        model = model_settings(OPENAI_BASE_URL="https://model.test/v1", CHAT_EXTRACTIVE="1")
+
+        def handler(request):
+            payload = json.loads(request.content)
+            schema = payload["response_format"]["json_schema"]["schema"]
+            self.assertEqual(schema["properties"]["excerpt"]["enum"], [0, 1, 2])
+            return httpx.Response(200, json={"choices": [{"message": {"content": '{"excerpt":2}'}}]})
+
+        provider = self.make_provider(model, handler)
+        excerpts = [{"name": "Handbook", "content": "Ask for help by email."},
+                    {"name": "Schedule", "content": "The pilot launches Tuesday at 16:30 UTC."}]
+        result = await provider.answer("When does the pilot launch?", excerpts, "")
+        self.assertEqual((result.answer, result.citations), (excerpts[1]["content"], [2]))
+
     async def test_connection_reports_chat_and_embeddings_independently(self):
         models = model_settings(OPENAI_BASE_URL="https://model.test/v1")
 
