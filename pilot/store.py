@@ -5,6 +5,8 @@ import time
 import uuid
 from contextlib import contextmanager
 
+from .config import LEGACY_EMBEDDING_PROFILE
+
 
 MAX_DOCUMENTS = 50
 MAX_INDEX_CHUNKS = 10_000
@@ -29,6 +31,10 @@ CREATE TABLE IF NOT EXISTS chunks (
     embedding BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chunks_document ON chunks(document_id);
+CREATE TABLE IF NOT EXISTS index_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS invites (
     id TEXT PRIMARY KEY,
     token_hash TEXT NOT NULL UNIQUE,
@@ -64,11 +70,22 @@ class Store:
         finally:
             db.close()
 
-    def initialize(self):
+    def initialize(self, embedding_profile=None):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connection() as db:
             db.execute("PRAGMA journal_mode = WAL")
             db.executescript(SCHEMA)
+            db.execute("BEGIN IMMEDIATE")
+            if embedding_profile is not None:
+                previous = db.execute("SELECT value FROM index_settings WHERE key = 'embeddings'").fetchone()
+                if embedding_profile != (previous["value"] if previous else LEGACY_EMBEDDING_PROFILE):
+                    db.execute("DELETE FROM chunks")
+                    db.execute("UPDATE documents SET status = 'queued', error = NULL")
+                db.execute(
+                    """INSERT INTO index_settings VALUES ('embeddings', ?)
+                       ON CONFLICT(key) DO UPDATE SET value = excluded.value""",
+                    (embedding_profile,),
+                )
             db.execute("UPDATE documents SET status = 'queued' WHERE status = 'indexing'")
 
     def add_documents(self, uploads):
@@ -113,6 +130,12 @@ class Store:
                 return
             if db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0] + len(pieces) > MAX_INDEX_CHUNKS:
                 raise LimitError("The search index is full. Remove a document and retry.")
+            previous_size = db.execute("SELECT length(embedding) FROM chunks LIMIT 1").fetchone()
+            if previous_size and any(len(vector) != previous_size[0] for vector in embeddings):
+                raise LimitError(
+                    "The embedding size no longer matches the index. "
+                    "Change EMBEDDING_INDEX_REVISION to rebuild it."
+                )
             db.executemany(
                 """INSERT INTO chunks (id, document_id, section, page, content, embedding)
                    VALUES (?, ?, ?, ?, ?, ?)""",
@@ -141,12 +164,13 @@ class Store:
         with self.connection() as db:
             return bool(db.execute("DELETE FROM documents WHERE id = ?", (document_id,)).rowcount)
 
+    @contextmanager
     def search_rows(self):
         with self.connection() as db:
-            return db.execute(
+            yield db.execute(
                 """SELECT c.id, c.embedding FROM chunks c JOIN documents d ON c.document_id = d.id
-                   WHERE d.status = 'ready'"""
-            ).fetchall()
+                   WHERE d.status = 'ready' ORDER BY c.rowid"""
+            )
 
     def sources(self, ids):
         if not ids:

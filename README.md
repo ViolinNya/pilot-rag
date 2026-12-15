@@ -27,7 +27,7 @@ docker compose up --build -d
 
 Open [http://localhost:8000](http://localhost:8000) and sign in. The `pilot-data` Docker volume stores SQLite and the uploaded files. Local links are for testing on your machine. Use the Railway HTTPS domain for a link you can send to a customer.
 
-For development with Python 3.12, install `requirements.txt` in a virtual environment. Set `ADMIN_PASSWORD` and `OPENAI_API_KEY` in your environment, then run `python -m pilot`. `DATA_DIR` defaults to `data`.
+For development with Python 3.12, install `requirements.txt` in a virtual environment. Set `ADMIN_PASSWORD` and the model provider variables in your environment, then run `python -m pilot`. `DATA_DIR` defaults to `data`.
 
 ## Share your first pilot
 
@@ -36,7 +36,39 @@ For development with Python 3.12, install `requirements.txt` in a virtual enviro
 3. Under **Guest access**, set an expiration and question limit, select **Create link**, and copy the link. Try it in a private browser window.
 4. Open a reference to see its excerpt. PDF references also link to the cited page. Use **Revoke** to close access through a guest link.
 
-A pilot supports up to 50 documents and 96 MiB of uploads, with a 12 MiB limit per file. Pilot RAG sends document text to OpenAI to create embeddings. It sends the question and retrieved excerpts to the Responses API for chat. The default chat model is `gpt-5.6-luna`. Set `CHAT_MODEL` to override it. The volume holds `pilot.sqlite3`, including the original files, vectors, indexing queue, and guest links.
+A pilot supports up to 50 documents and 96 MiB of uploads, with a 12 MiB limit per file. The volume holds `pilot.sqlite3`, including the original files, vectors, indexing queue, and guest links.
+
+## Use an OpenAI-compatible model provider
+
+Set these variables in the Railway service's **Variables** tab and deploy the changes, or set them in the `.env` file next to `compose.yaml` and run `docker compose up -d`. With only `OPENAI_API_KEY`, Pilot RAG uses OpenAI for chat and embeddings.
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `OPENAI_BASE_URL` | Chat API base URL, including its `/v1` or other API prefix if applicable | `https://api.openai.com/v1` |
+| `OPENAI_API_KEY` | Bearer key for the chat API. Leave empty for a compatible server that allows unauthenticated requests. | Empty |
+| `CHAT_MODEL` | Model ID accepted by the chat API | `gpt-5.6-luna` |
+| `EMBEDDING_BASE_URL` | Base URL for the embedding API | `OPENAI_BASE_URL` |
+| `EMBEDDING_API_KEY` | Bearer key for embeddings. A different base URL gets its own key. | Chat key when both base URLs match, otherwise empty |
+| `EMBEDDING_MODEL` | Model ID accepted by the embedding API | `text-embedding-3-small` |
+| `EMBEDDING_DIMENSIONS` | Optional vector size (1–8192). Set it only if your embedding API accepts the `dimensions` parameter. | `512` for `text-embedding-3-small` on OpenAI, otherwise the model's native size |
+| `EMBEDDING_INDEX_REVISION` | Change this value to rebuild the index after replacing an embedding model behind an unchanged URL and model ID. | Empty |
+
+The provider must accept `POST /chat/completions` with text messages. The embedding provider must accept `POST /embeddings` with batches of text and return float vectors. Enter each base URL without the final operation path. A chat-only provider can use OpenAI, a different compatible server, or a separate model on another deployment for embeddings. [OpenAI Chat Completions](https://developers.openai.com/api/reference/cli/resources/chat/subresources/completions/methods/create) · [OpenAI embeddings](https://developers.openai.com/api/docs/guides/embeddings)
+
+For example, use a local LM Studio chat model with OpenAI embeddings. The `.env` snippet assumes LM Studio accepts unauthenticated requests and the Pilot RAG container can reach the LM Studio server on port `1234` through `host.docker.internal` on Docker Desktop. Replace the model ID with one loaded in LM Studio. For a direct Python run on the same host, use `http://localhost:1234/v1`. A Railway deployment needs a base URL reachable from the Railway service. [LM Studio compatibility](https://lmstudio.ai/docs/developer/openai-compat) · [LM Studio authentication](https://lmstudio.ai/docs/developer/core/authentication)
+
+```env
+OPENAI_BASE_URL=http://host.docker.internal:1234/v1
+OPENAI_API_KEY=
+CHAT_MODEL=<lm-studio-model-id>
+EMBEDDING_BASE_URL=https://api.openai.com/v1
+EMBEDDING_API_KEY=<your-openai-api-key>
+EMBEDDING_MODEL=text-embedding-3-small
+```
+
+For a keyless provider on Railway, clear the `OPENAI_API_KEY` variable when you configure the custom URL after creating the service from the template. Configure both endpoints before deploying the variable changes.
+
+Pilot RAG sends document text and search queries to the embedding endpoint. It sends the question and retrieved excerpts to the chat endpoint. Use HTTPS for services outside your private network. Changing the embedding URL, model, dimensions, or revision queues existing uploads for reindexing. Uploaded files and guest links are preserved. Previously copied excerpt URLs may need to be reopened from a new answer after reindexing. Changes to the chat model or API keys preserve the index.
 
 ## Connect an AI client over MCP
 
@@ -47,7 +79,7 @@ The connector is off by default. When enabled it exposes Streamable HTTP at `htt
 | `search(query)` | Find relevant excerpts and return their IDs, titles, and citation URLs. |
 | `fetch(id)` | Get the exact text of an excerpt, including its PDF page or Markdown heading. |
 
-An authorized client can search the whole pilot corpus. MCP access has its own credentials, separate from the guest chat. Search sends the query to OpenAI to create an embedding. Fetch reads the matching excerpt from SQLite. Citation URLs still use Pilot RAG's browser access rules.
+An authorized client can search the whole pilot corpus. MCP access has its own credentials, separate from the guest chat. Search sends the query to the configured embedding provider. Fetch reads the matching excerpt from SQLite. Citation URLs still use Pilot RAG's browser access rules.
 
 ### Codex and clients that accept a bearer token
 

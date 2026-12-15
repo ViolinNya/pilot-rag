@@ -13,9 +13,9 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from pilot.config import ConnectorSettings, Settings
+from pilot.config import ConnectorSettings, LEGACY_DIMENSIONS, Settings
 from pilot.connector import METADATA_PATH
-from pilot.retrieval import DIMENSIONS, Piece
+from pilot.retrieval import Piece
 from pilot.store import Store
 from pilot.web import create_app
 
@@ -27,7 +27,7 @@ AUDIENCE = "pilot-test"
 
 
 def vector(index):
-    values = np.zeros(DIMENSIONS, dtype="<f4")
+    values = np.zeros(LEGACY_DIMENSIONS, dtype="<f4")
     values[index] = 1
     return values.tobytes()
 

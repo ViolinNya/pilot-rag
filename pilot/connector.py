@@ -17,7 +17,8 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .config import ConnectorSettings
-from .retrieval import ProviderError, retrieve
+from .provider import ProviderError
+from .retrieval import retrieve
 from .store import Store, digest
 
 

@@ -19,7 +19,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from .config import Settings
 from .connector import build_connector
-from .retrieval import OpenAIProvider, ProviderError, extract_page, index_forever, retrieve
+from .provider import CompatibleProvider, ProviderError
+from .retrieval import extract_page, index_forever, retrieve
 from .store import LimitError, Store
 
 
@@ -115,7 +116,7 @@ async def read_uploads(request):
         return uploads
 
 
-def create_app(settings=None, provider_factory=OpenAIProvider):
+def create_app(settings=None, provider_factory=CompatibleProvider):
     settings = settings or Settings.from_env()
     store = Store(settings.data_dir / "pilot.sqlite3")
     templates = Jinja2Templates(directory=ROOT / "templates")
@@ -124,8 +125,8 @@ def create_app(settings=None, provider_factory=OpenAIProvider):
 
     @asynccontextmanager
     async def lifespan(app):
-        store.initialize()
-        provider = provider_factory(settings.chat_model)
+        store.initialize(settings.models.embedding_profile)
+        provider = provider_factory(settings.models)
         app.state.provider = provider
         wake = asyncio.Event()
         app.state.index_wake = wake

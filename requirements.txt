@@ -5,6 +5,6 @@ python-multipart==0.0.34
 itsdangerous==2.2.0
 pypdf==7.4.0
 numpy==2.5.5
-openai==2.54.0
+httpx==0.29.0
 mcp==2.3.0
 PyJWT[crypto]==2.15.1

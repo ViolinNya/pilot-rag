@@ -1,8 +1,92 @@
+import hashlib
+import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
+
+
+OPENAI_URL = "https://api.openai.com/v1"
+DEFAULT_CHAT_MODEL = "gpt-5.6-luna"
+DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
+LEGACY_DIMENSIONS = 512
+MAX_EMBEDDING_DIMENSIONS = 8192
+
+
+def api_base(variable, default):
+    value = (os.getenv(variable) or default).strip().rstrip("/")
+    try:
+        url = urlsplit(value)
+        if (
+            url.scheme in ("http", "https") and url.hostname
+            and url.username is None and not url.query and not url.fragment
+            and not any(character.isspace() for character in value)
+        ):
+            _ = url.port
+            if url.hostname == "api.openai.com" and url.scheme != "https":
+                raise RuntimeError(f"{variable} must use HTTPS for the OpenAI API.")
+            return url._replace(netloc=url.netloc.lower()).geturl()
+    except ValueError:
+        pass
+    raise RuntimeError(f"{variable} must be an HTTP(S) API base URL without credentials, query, or fragment.")
+
+
+@dataclass(frozen=True)
+class Endpoint:
+    base_url: str
+    model: str
+    api_key: str = field(default="", repr=False)
+
+
+@dataclass(frozen=True)
+class ModelSettings:
+    chat: Endpoint = Endpoint(OPENAI_URL, DEFAULT_CHAT_MODEL)
+    embeddings: Endpoint = Endpoint(OPENAI_URL, DEFAULT_EMBEDDING_MODEL)
+    dimensions: int | None = LEGACY_DIMENSIONS
+    index_revision: str = ""
+
+    @classmethod
+    def from_env(cls):
+        chat_url = api_base("OPENAI_BASE_URL", OPENAI_URL)
+        embedding_url = api_base("EMBEDDING_BASE_URL", chat_url)
+        chat_key = os.getenv("OPENAI_API_KEY", "").strip()
+        embedding_key = os.getenv("EMBEDDING_API_KEY", "").strip() or (
+            chat_key if embedding_url == chat_url else ""
+        )
+        for url, key, variable in (
+            (chat_url, chat_key, "OPENAI_API_KEY"),
+            (embedding_url, embedding_key, "EMBEDDING_API_KEY"),
+        ):
+            if urlsplit(url).hostname == "api.openai.com" and not key:
+                raise RuntimeError(f"Set {variable} to use the OpenAI API.")
+
+        chat_model = (os.getenv("CHAT_MODEL") or DEFAULT_CHAT_MODEL).strip()
+        embedding_model = (os.getenv("EMBEDDING_MODEL") or DEFAULT_EMBEDDING_MODEL).strip()
+        if not chat_model or not embedding_model:
+            raise RuntimeError("CHAT_MODEL and EMBEDDING_MODEL must contain model IDs.")
+        dimensions = None
+        requested = os.getenv("EMBEDDING_DIMENSIONS", "").strip()
+        if requested:
+            if not re.fullmatch(r"[0-9]{1,4}", requested) or not 1 <= int(requested) <= MAX_EMBEDDING_DIMENSIONS:
+                raise RuntimeError(f"EMBEDDING_DIMENSIONS must be between 1 and {MAX_EMBEDDING_DIMENSIONS}.")
+            dimensions = int(requested)
+        elif embedding_url == OPENAI_URL and embedding_model == DEFAULT_EMBEDDING_MODEL:
+            dimensions = LEGACY_DIMENSIONS
+        return cls(
+            chat=Endpoint(chat_url, chat_model, chat_key),
+            embeddings=Endpoint(embedding_url, embedding_model, embedding_key),
+            dimensions=dimensions,
+            index_revision=os.getenv("EMBEDDING_INDEX_REVISION", "").strip(),
+        )
+
+    @property
+    def embedding_profile(self):
+        values = (self.embeddings.base_url, self.embeddings.model, self.dimensions, self.index_revision)
+        return hashlib.sha256(json.dumps(values).encode()).hexdigest()
+
+
+LEGACY_EMBEDDING_PROFILE = ModelSettings().embedding_profile
 
 
 @dataclass(frozen=True)
@@ -42,7 +126,7 @@ class Settings:
     data_dir: Path
     admin_password: str
     public_url: str
-    chat_model: str = "gpt-5.6-luna"
+    models: ModelSettings = ModelSettings()
     connector: ConnectorSettings | None = None
 
     @classmethod
@@ -50,9 +134,6 @@ class Settings:
         admin_password = os.getenv("ADMIN_PASSWORD", "")
         if len(admin_password) < 16:
             raise RuntimeError("Set ADMIN_PASSWORD to a unique secret of at least 16 characters.")
-        if not os.getenv("OPENAI_API_KEY"):
-            raise RuntimeError("Set OPENAI_API_KEY before starting Pilot RAG.")
-
         volume = os.getenv("RAILWAY_VOLUME_MOUNT_PATH")
         if os.getenv("RAILWAY_PROJECT_ID") and not volume:
             raise RuntimeError("Attach a persistent Railway volume at /data.")
@@ -73,7 +154,7 @@ class Settings:
             Path(volume or os.getenv("DATA_DIR", "data")),
             admin_password,
             public_url.rstrip("/"),
-            os.getenv("CHAT_MODEL", "gpt-5.6-luna"),
+            ModelSettings.from_env(),
             ConnectorSettings.from_env(),
         )
 
