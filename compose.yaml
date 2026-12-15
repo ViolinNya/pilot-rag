@@ -1,0 +1,13 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set a unique password of at least 16 characters}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?Set your OpenAI API key}
+      PUBLIC_BASE_URL: http://localhost:8000
+    volumes:
+      - pilot-data:/data
+volumes:
+  pilot-data:

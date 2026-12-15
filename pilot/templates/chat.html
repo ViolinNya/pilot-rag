@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Ask your documents · Pilot RAG{% endblock %}
+{% block shell %}chat-shell{% endblock %}
+{% block navigation %}
+{% if preview %}<nav aria-label="Workspace"><a href="/admin">Back to documents</a></nav>{% endif %}
+{% endblock %}
+{% block content %}
+<h1>Ask your documents</h1>
+<p id="quota" class="muted" {% if remaining is none %}hidden{% endif %}>
+  {% if remaining is not none %}{{ remaining }} questions remaining{% endif %}
+</p>
+<div id="conversation" class="conversation" role="log" aria-label="Conversation" aria-live="polite"></div>
+<form id="chat-form" class="composer" data-preview="{{ 'true' if preview else 'false' }}">
+  <label for="question" class="sr-only">Question</label>
+  <textarea id="question" name="question" maxlength="1800" rows="2" placeholder="Type a question" {% if remaining == 0 %}disabled{% endif %} required></textarea>
+  <button id="send" type="submit" {% if remaining == 0 %}disabled{% endif %}>Send</button>
+</form>
+<p id="chat-error" class="error-text" role="alert" hidden></p>
+{% endblock %}
+{% block scripts %}<script src="/static/chat.js" defer></script>{% endblock %}

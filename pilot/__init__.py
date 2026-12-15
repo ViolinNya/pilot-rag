@@ -1,0 +1,1 @@
+"""Pilot RAG application."""

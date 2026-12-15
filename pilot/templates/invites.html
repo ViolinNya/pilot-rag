@@ -1,0 +1,18 @@
+{% if invites %}
+<ul class="rows" aria-label="Guest links">
+{% for invite in invites %}
+  {% set active = not invite.revoked_at and invite.expires_at > now %}
+  <li class="record invite-row">
+    <div>
+      <strong>Guest link</strong>
+      <p class="muted">{{ invite.used }} of {{ invite.question_limit }} questions used · Expires {{ invite.expires_at|format_time }}</p>
+    </div>
+    {% if active %}
+    <button type="button" class="text-button neutral" data-action="/admin/invites/{{ invite.id }}/revoke">Revoke</button>
+    {% else %}
+    <span class="state failed">{{ "Revoked" if invite.revoked_at else "Expired" }}</span>
+    {% endif %}
+  </li>
+{% endfor %}
+</ul>
+{% endif %}

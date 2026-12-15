@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Documents · Pilot RAG{% endblock %}
+{% block navigation %}
+<nav aria-label="Workspace">
+  <a href="/chat?preview=true">Preview chat</a>
+  <form action="/logout" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="text-button" type="submit">Sign out</button>
+  </form>
+</nav>
+{% endblock %}
+{% block content %}
+<h1>Documents</h1>
+<p class="intro">Upload PDF or Markdown files for this pilot.</p>
+{% if flash %}<p role="status" class="notice {% if flash.error %}error{% endif %}">{{ flash.text }}</p>{% endif %}
+<div id="admin-status" role="status" class="notice" hidden></div>
+<form id="upload-form" class="drop-area" action="/admin/upload" method="post" enctype="multipart/form-data">
+  <input id="csrf" type="hidden" name="csrf" value="{{ csrf }}">
+  <strong>Drop files here</strong>
+  <p>Up to 10 files per upload and 12 MiB per file.</p>
+  <div class="controls">
+    <input class="sr-only" id="files" type="file" name="files" accept=".md,.markdown,.pdf,application/pdf" multiple required>
+    <label class="button secondary" for="files">Choose files</label>
+    <button id="upload-button" type="submit" disabled>Upload</button>
+  </div>
+  <output id="file-selection" for="files" aria-live="polite"></output>
+</form>
+<div id="document-list">{% include "documents.html" %}</div>
+<section class="share" aria-labelledby="share-title">
+  <h2 id="share-title">Guest access</h2>
+  <p class="intro">Set how long guests can use the chat and how many questions they can ask.</p>
+  <form id="invite-form" class="stack" method="post" action="/admin/invites">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="form-grid">
+      <div>
+        <label for="lifetime">Link lifetime</label>
+        <select id="lifetime" name="lifetime">
+          <option value="24">1 day</option>
+          <option value="168" selected>7 days</option>
+          <option value="720">30 days</option>
+        </select>
+      </div>
+      <div>
+        <label for="question-limit">Question limit</label>
+        <select id="question-limit" name="question_limit">
+          <option value="10">10 questions</option>
+          <option value="25" selected>25 questions</option>
+          <option value="100">100 questions</option>
+        </select>
+      </div>
+    </div>
+    <button id="invite-button" type="submit" {% if not documents|selectattr("status", "equalto", "ready")|first %}disabled{% endif %}>Create link</button>
+  </form>
+  <div id="share-result" class="stack" hidden>
+    <label for="share-url">Share link</label>
+    <div class="joined">
+      <input id="share-url" type="url" readonly>
+      <button id="copy-link" class="secondary" type="button">Copy</button>
+    </div>
+    <p class="muted hint">Copy this link before leaving the page.</p>
+  </div>
+  <div id="invite-list">{% include "invites.html" %}</div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/admin.js" defer></script>{% endblock %}

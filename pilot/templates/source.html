@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ record.name }} · Pilot RAG{% endblock %}
+{% block navigation %}<nav aria-label="Sources"><a href="/chat">Back to chat</a></nav>{% endblock %}
+{% block content %}
+<h1 class="break">{{ record.name }}</h1>
+{% if record.page %}
+<p class="intro">Page {{ record.page }}</p>
+{% elif record.section %}
+<p class="intro">{{ record.section }}</p>
+{% endif %}
+<blockquote class="source-quote">{{ record.content }}</blockquote>
+{% if record.page %}<a class="button secondary" href="/source/{{ record.id }}/page.pdf">Open PDF page</a>{% endif %}
+{% endblock %}

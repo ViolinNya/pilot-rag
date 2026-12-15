@@ -1,0 +1,20 @@
+{% if documents %}
+<ul class="rows" aria-label="Uploaded documents">
+{% for doc in documents %}
+  <li class="record" data-status="{{ doc.status }}">
+    <div class="document-name">
+      <strong>{{ doc.name }}</strong>
+      {% if doc.error %}<p class="row-error">{{ doc.error }}</p>{% endif %}
+    </div>
+    <span class="muted size">{{ doc.size|format_size }}</span>
+    <span class="state {{ doc.status }}">{{ doc.status|capitalize }}</span>
+    <div class="row-actions">
+      {% if doc.status == "failed" %}<button type="button" class="text-button" data-action="/admin/documents/{{ doc.id }}/retry">Retry</button>{% endif %}
+      <button type="button" class="text-button neutral" data-confirm="Remove this document and its citations?" data-action="/admin/documents/{{ doc.id }}/remove">Remove</button>
+    </div>
+  </li>
+{% endfor %}
+</ul>
+{% else %}
+<p class="empty">No documents yet.</p>
+{% endif %}
