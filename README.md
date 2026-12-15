@@ -12,7 +12,39 @@ Deploy a document Q&A pilot for one customer. Upload PDF and Markdown files, che
 
 [View the Railway template](https://railway.com/deploy/rW9quU)
 
-## Run locally
+## Run a release locally
+
+Download and extract the archive for your operating system and CPU from [GitHub Releases](https://github.com/ViolinNya/pilot-rag/releases). Match the filename ending in the table below. Releases include the runtime and a `SHA256SUMS` file. Keep the executable and its `_internal` directory together.
+
+| System | x64 | ARM64 |
+| --- | --- | --- |
+| Windows | `windows-x64.zip` | `windows-arm64.zip` |
+| macOS 15+ | `macos-x64.tar.gz` (Intel) | `macos-arm64.tar.gz` (Apple Silicon) |
+| Linux with glibc 2.35+ | `linux-x64.tar.gz` | `linux-arm64.tar.gz` |
+
+macOS builds use ad hoc signing. Windows builds are unsigned.
+
+Open a terminal in the extracted folder. Set a unique administrator password of at least 16 characters and the key for your model provider. Use the same environment variables described below for a custom API or MCP. Start Pilot RAG and open [http://localhost:8000](http://localhost:8000) in your browser.
+
+Windows (PowerShell):
+
+```powershell
+$env:ADMIN_PASSWORD = '<your-admin-password>'
+$env:OPENAI_API_KEY = '<your-api-key>'
+.\pilot-rag.exe
+```
+
+macOS and Linux:
+
+```sh
+export ADMIN_PASSWORD='<your-admin-password>'
+export OPENAI_API_KEY='<your-api-key>'
+./pilot-rag
+```
+
+SQLite and the uploaded files are stored in the `data` directory by default. To upgrade to a new archive, set `DATA_DIR` to the absolute path of your existing data directory before starting the new version.
+
+## Run locally with Docker or Python
 
 Create a `.env` file next to `compose.yaml`. Set a unique administrator password of at least 16 characters and an active OpenAI API key.
 
@@ -55,7 +87,7 @@ Set these variables in the Railway service's **Variables** tab and deploy the ch
 
 The provider must accept `POST /chat/completions` with text messages. The embedding provider must accept `POST /embeddings` with batches of text and return float vectors. Enter each base URL without the final operation path. A chat-only provider can use OpenAI, a different compatible server, or a separate model on another deployment for embeddings. [OpenAI Chat Completions](https://developers.openai.com/api/reference/cli/resources/chat/subresources/completions/methods/create) · [OpenAI embeddings](https://developers.openai.com/api/docs/guides/embeddings)
 
-For example, use a local LM Studio chat model with OpenAI embeddings. The `.env` snippet assumes LM Studio accepts unauthenticated requests and the Pilot RAG container can reach the LM Studio server on port `1234` through `host.docker.internal` on Docker Desktop. Replace the model ID with one loaded in LM Studio. For a direct Python run on the same host, use `http://localhost:1234/v1`. A Railway deployment needs a base URL reachable from the Railway service. [LM Studio compatibility](https://lmstudio.ai/docs/developer/openai-compat) · [LM Studio authentication](https://lmstudio.ai/docs/developer/core/authentication)
+For example, use a local LM Studio chat model with OpenAI embeddings. The `.env` snippet assumes LM Studio accepts unauthenticated requests and the Pilot RAG container can reach the LM Studio server on port `1234` through `host.docker.internal` on Docker Desktop. Replace the model ID with one loaded in LM Studio. For a local executable or direct Python run on the same host, use `http://localhost:1234/v1`. If your environment uses a proxy, include the local host in `NO_PROXY`. A Railway deployment needs a base URL reachable from the Railway service. [LM Studio compatibility](https://lmstudio.ai/docs/developer/openai-compat) · [LM Studio authentication](https://lmstudio.ai/docs/developer/core/authentication)
 
 ```env
 OPENAI_BASE_URL=http://host.docker.internal:1234/v1

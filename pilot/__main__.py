@@ -15,7 +15,7 @@ def prepare_volume(settings):
         os.setuid(10001)
 
 
-if __name__ == "__main__":
+def main():
     settings = Settings.from_env()
     prepare_volume(settings)
     uvicorn.run(
@@ -25,3 +25,7 @@ if __name__ == "__main__":
         workers=1,
         access_log=False,
     )
+
+
+if __name__ == "__main__":
+    main()
