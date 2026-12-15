@@ -4,7 +4,7 @@ import hmac
 import re
 import secrets
 import time
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,6 +18,7 @@ from starlette.datastructures import MutableHeaders, UploadFile
 from starlette.middleware.sessions import SessionMiddleware
 
 from .config import Settings
+from .connector import build_connector
 from .retrieval import OpenAIProvider, ProviderError, extract_page, index_forever, retrieve
 from .store import LimitError, Store
 
@@ -119,6 +120,8 @@ def create_app(settings=None, provider_factory=OpenAIProvider):
     store = Store(settings.data_dir / "pilot.sqlite3")
     templates = Jinja2Templates(directory=ROOT / "templates")
     templates.env.filters.update(format_time=format_time, format_size=format_size)
+    connector = None
+
     @asynccontextmanager
     async def lifespan(app):
         store.initialize()
@@ -128,7 +131,9 @@ def create_app(settings=None, provider_factory=OpenAIProvider):
         app.state.index_wake = wake
         worker = asyncio.create_task(index_forever(store, provider, wake), name="index-documents")
         try:
-            yield
+            session_manager = connector.session_manager.run() if connector else nullcontext()
+            async with session_manager:
+                yield
         finally:
             worker.cancel()
             with suppress(asyncio.CancelledError):
@@ -149,6 +154,11 @@ def create_app(settings=None, provider_factory=OpenAIProvider):
     )
     app.add_middleware(ResponseHeaders)
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+    if settings.connector:
+        connector, routes = build_connector(
+            store, lambda: app.state.provider, settings.public_url, settings.connector,
+        )
+        app.router.routes.extend(routes)
 
     def render(request, name, status=200, **values):
         return templates.TemplateResponse(request, name, values, status_code=status)

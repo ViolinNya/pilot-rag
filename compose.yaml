@@ -6,6 +6,11 @@ services:
     environment:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set a unique password of at least 16 characters}
       OPENAI_API_KEY: ${OPENAI_API_KEY:?Set your OpenAI API key}
+      PILOT_MCP_TOKEN: ${PILOT_MCP_TOKEN:-}
+      PILOT_MCP_OAUTH_ISSUER: ${PILOT_MCP_OAUTH_ISSUER:-}
+      PILOT_MCP_OAUTH_JWKS_URL: ${PILOT_MCP_OAUTH_JWKS_URL:-}
+      PILOT_MCP_OAUTH_AUDIENCE: ${PILOT_MCP_OAUTH_AUDIENCE:-}
+      PILOT_MCP_OAUTH_SCOPE: ${PILOT_MCP_OAUTH_SCOPE:-pilot:read}
       PUBLIC_BASE_URL: http://localhost:8000
     volumes:
       - pilot-data:/data

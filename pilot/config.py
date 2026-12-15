@@ -1,7 +1,40 @@
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
+
+
+@dataclass(frozen=True)
+class ConnectorSettings:
+    bearer_token: str | None = None
+    oauth_issuer: str | None = None
+    oauth_jwks_url: str | None = None
+    oauth_audience: str | None = None
+    oauth_scope: str = "pilot:read"
+
+    @classmethod
+    def from_env(cls):
+        bearer = os.getenv("PILOT_MCP_TOKEN") or None
+        issuer = os.getenv("PILOT_MCP_OAUTH_ISSUER") or None
+        jwks_url = os.getenv("PILOT_MCP_OAUTH_JWKS_URL") or None
+        audience = os.getenv("PILOT_MCP_OAUTH_AUDIENCE") or None
+        scope = os.getenv("PILOT_MCP_OAUTH_SCOPE", "pilot:read")
+
+        if bearer and not re.fullmatch(r"[A-Za-z0-9._~+/-]{32,512}={0,2}", bearer):
+            raise RuntimeError("PILOT_MCP_TOKEN must be a random bearer token of at least 32 characters.")
+        if any((issuer, jwks_url, audience)) and not all((issuer, jwks_url, audience)):
+            raise RuntimeError("Set the MCP OAuth issuer, JWKS URL and audience together.")
+        for value in (issuer, jwks_url):
+            if value:
+                url = urlsplit(value)
+                if url.scheme != "https" or not url.hostname or url.username is not None or url.query or url.fragment:
+                    raise RuntimeError("The MCP OAuth issuer and JWKS URL must be HTTPS URLs without credentials.")
+        if issuer and not re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}", scope):
+            raise RuntimeError("PILOT_MCP_OAUTH_SCOPE must contain one OAuth scope.")
+        if bearer or issuer:
+            return cls(bearer, issuer, jwks_url, audience, scope)
+        return None
 
 
 @dataclass(frozen=True)
@@ -10,6 +43,7 @@ class Settings:
     admin_password: str
     public_url: str
     chat_model: str = "gpt-5.6-luna"
+    connector: ConnectorSettings | None = None
 
     @classmethod
     def from_env(cls):
@@ -40,6 +74,7 @@ class Settings:
             admin_password,
             public_url.rstrip("/"),
             os.getenv("CHAT_MODEL", "gpt-5.6-luna"),
+            ConnectorSettings.from_env(),
         )
 
     @property
