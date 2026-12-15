@@ -1,0 +1,4 @@
+{% if documents|selectattr("name", "equalto", demo_pdf)|selectattr("status", "equalto", "ready")|first %}
+  <p><strong>Sample question</strong> {{ demo_question }}</p>
+  <a href="/chat?preview=true&amp;demo=true">Try the sample question</a>
+{% endif %}

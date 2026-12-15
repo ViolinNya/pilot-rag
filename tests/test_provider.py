@@ -9,7 +9,7 @@ import httpx
 import numpy as np
 
 from pilot.config import LEGACY_DIMENSIONS, LEGACY_EMBEDDING_PROFILE, ModelSettings
-from pilot.provider import CompatibleProvider, ProviderError
+from pilot.provider import CompatibleProvider, ProviderError, check_connection
 from pilot.retrieval import Piece, retrieve
 from pilot.store import Store
 
@@ -78,6 +78,21 @@ class CompatibleProviderTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ProviderError, "EMBEDDING_INDEX_REVISION"):
                 await retrieve(store, provider, "Refund deadline?", "")
 
+    async def test_connection_reports_chat_and_embeddings_independently(self):
+        models = model_settings(OPENAI_BASE_URL="https://model.test/v1")
+
+        def handler(request):
+            if request.url.path.endswith("/chat/completions"):
+                return httpx.Response(401, json={"error": "A private upstream error message"})
+            return httpx.Response(200, json={"data": [{"embedding": [1, 0, 0]}]})
+
+        result = await check_connection(self.make_provider(models, handler))
+        self.assertFalse(result["chat"]["ok"])
+        self.assertIn("API key", result["chat"]["message"])
+        self.assertNotIn("A private upstream error message", result["chat"]["message"])
+        self.assertTrue(result["embeddings"]["ok"])
+        self.assertIn("3 dimensions", result["embeddings"]["message"])
+
     def test_default_and_separate_embedding_key(self):
         original = model_settings(OPENAI_API_KEY="chat-key")
         self.assertEqual(original.embedding_profile, LEGACY_EMBEDDING_PROFILE)
@@ -86,8 +101,12 @@ class CompatibleProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(updated.embedding_profile, original.embedding_profile)
         self.assertEqual(updated.embeddings.api_key, "embed-key")
         self.assertNotIn("embed-key", repr(updated))
-        with self.assertRaisesRegex(RuntimeError, "EMBEDDING_API_KEY"):
-            model_settings(OPENAI_BASE_URL="https://chat.test/v1", EMBEDDING_BASE_URL="https://api.openai.com/v1")
+    async def test_missing_openai_key_is_reported_without_requesting_openai(self):
+        models = model_settings(OPENAI_BASE_URL="https://chat.test/v1", OPENAI_API_KEY="chat-key",
+                                EMBEDDING_BASE_URL="https://api.openai.com/v1")
+        provider = self.make_provider(models, lambda _: self.fail("No request should be sent to OpenAI."))
+        with self.assertRaisesRegex(ProviderError, "EMBEDDING_API_KEY"):
+            await provider.embed(["test text"])
 
 
 class EmbeddingIndexTests(unittest.TestCase):

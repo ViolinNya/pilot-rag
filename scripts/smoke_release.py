@@ -16,6 +16,7 @@ import httpx
 PASSWORD = "unpublished-release-smoke-test"
 TOKEN = "release-smoke-test-token-for-loopback-only"
 FACT = "The handbook's approval code is MAPLE-942."
+DEMO_FACT = "The Atlas pilot launches on Tuesday at 16:30 UTC."
 
 
 class ModelHandler(BaseHTTPRequestHandler):
@@ -24,8 +25,16 @@ class ModelHandler(BaseHTTPRequestHandler):
         if self.path == "/v1/embeddings" and request["model"] == "smoke-embed":
             result = {"data": [{"embedding": [1, 0]} for _ in request["input"]]}
         elif self.path == "/v1/chat/completions" and request["model"] == "smoke-chat":
-            assert FACT in request["messages"][1]["content"]
-            result = {"choices": [{"message": {"content": f"{FACT} [1]"}}]}
+            context = json.loads(request["messages"][1]["content"])
+            question = context["question"]
+            if question == "What is the sample color?":
+                fact = "The sample color is blue."
+            elif question == "When does the Atlas pilot launch?":
+                fact = DEMO_FACT
+            else:
+                fact = FACT
+            source = next(item["number"] for item in context["excerpts"] if fact in item["text"])
+            result = {"choices": [{"message": {"content": f"{fact} [{source}]"}}]}
         else:
             self.send_error(404)
             return
@@ -71,8 +80,14 @@ def check_pilot(process, origin):
         sign_in = admin.get("/")
         assert "Sign in" in sign_in.text
         assert admin.get("/static/style.css").is_success
+        assert admin.post("/admin/check-connection", data={"csrf": csrf(sign_in)}).status_code == 403
         page = admin.post("/login", data={"password": PASSWORD, "csrf": csrf(sign_in)})
         token = csrf(page)
+        assert admin.post("/admin/check-connection", data={"csrf": "wrong"}).status_code == 403
+        checks = admin.post("/admin/check-connection", data={"csrf": token}).raise_for_status().json()
+        assert checks["chat"]["ok"] and checks["embeddings"]["ok"], checks
+        for _ in range(2):
+            admin.post("/admin/demo", data={"csrf": token}).raise_for_status()
         admin.post("/admin/upload", data={"csrf": token}, files=[
             ("files", ("Handbook.md", f"# Approvals\n\n{FACT}\n", "text/markdown")),
         ]).raise_for_status()
@@ -81,7 +96,10 @@ def check_pilot(process, origin):
             if not state["pending"]:
                 break
             time.sleep(0.1)
-        assert 'data-status="ready"' in state["documents"], state
+        assert state["documents"].count('data-status="ready"') == 3, state
+        assert "Try the sample question" in state["demo"]
+        preview = admin.get("/chat?preview=true&demo=true").raise_for_status()
+        assert ">When does the Atlas pilot launch?</textarea>" in preview.text
         invite = admin.post("/admin/invites", data={
             "csrf": token, "lifetime": 24, "question_limit": 10,
         }).raise_for_status().json()
@@ -95,6 +113,14 @@ def check_pilot(process, origin):
         assert source["name"] == "Handbook.md" and source["section"] == "Approvals", source
         assert "MAPLE-942" in guest.get(f'/source/{source["id"]}').raise_for_status().text
 
+        demo_question = "When does the Atlas pilot launch?"
+        answer = guest.post("/chat/question", json={"question": demo_question}).raise_for_status().json()
+        assert answer["answer"] == DEMO_FACT and answer["remaining"] == 8, answer
+        demo, = answer["citations"]
+        assert demo["page"] == 2 and demo["kind"] == "pdf", demo
+        pdf = guest.get(f'/source/{demo["id"]}/page.pdf').raise_for_status()
+        assert pdf.headers["content-type"] == "application/pdf" and pdf.content.startswith(b"%PDF-")
+
         headers = {"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25"}
         search = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
             "name": "search", "arguments": {"query": question},
@@ -102,8 +128,7 @@ def check_pilot(process, origin):
         assert guest.post("/mcp", headers=headers, json=search).status_code == 401
         headers["Authorization"] = f"Bearer {TOKEN}"
         result = guest.post("/mcp", headers=headers, json=search).raise_for_status().json()["result"]
-        hit, = result["structuredContent"]["results"]
-        assert hit["id"] == source["id"], hit
+        hit = next(hit for hit in result["structuredContent"]["results"] if hit["id"] == source["id"])
         fetch = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
             "name": "fetch", "arguments": {"id": hit["id"]},
         }}

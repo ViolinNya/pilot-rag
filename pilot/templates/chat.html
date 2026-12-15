@@ -12,7 +12,7 @@
 <div id="conversation" class="conversation" role="log" aria-label="Conversation" aria-live="polite"></div>
 <form id="chat-form" class="composer" data-preview="{{ 'true' if preview else 'false' }}">
   <label for="question" class="sr-only">Question</label>
-  <textarea id="question" name="question" maxlength="1800" rows="2" placeholder="Type a question" {% if remaining == 0 %}disabled{% endif %} required></textarea>
+  <textarea id="question" name="question" maxlength="1800" rows="2" placeholder="Type a question" {% if remaining == 0 %}disabled{% endif %} required>{{ initial_question }}</textarea>
   <button id="send" type="submit" {% if remaining == 0 %}disabled{% endif %}>Send</button>
 </form>
 <p id="chat-error" class="error-text" role="alert" hidden></p>

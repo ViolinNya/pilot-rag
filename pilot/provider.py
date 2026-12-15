@@ -1,7 +1,9 @@
+import asyncio
 import json
 import re
 import textwrap
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 import httpx
 import numpy as np
@@ -14,6 +16,7 @@ DIMENSION_MISMATCH = (
     "The embedding service returned a different vector size. "
     "Check the embedding settings or change EMBEDDING_INDEX_REVISION to rebuild the index."
 )
+CHECK_TEXT = "Pilot RAG connection check. The sample color is blue."
 
 
 class ProviderError(Exception):
@@ -48,6 +51,11 @@ class CompatibleProvider:
         await self.client.aclose()
 
     async def post(self, endpoint, path, payload, service):
+        if not endpoint.api_key and urlsplit(endpoint.base_url).hostname == "api.openai.com":
+            key = "OPENAI_API_KEY"
+            if service == "embedding" and endpoint.base_url != self.models.chat.base_url:
+                key = "EMBEDDING_API_KEY"
+            raise ProviderError(f"Set {key} for the OpenAI {service} API.")
         headers = {"Authorization": f"Bearer {endpoint.api_key}"} if endpoint.api_key else {}
         try:
             response = await self.client.post(f"{endpoint.base_url}/{path}", json=payload, headers=headers)
@@ -143,3 +151,30 @@ class CompatibleProvider:
         citations = [int(value) if len(value) <= 3 else 0 for value in CITATION.findall(content)]
         answer = CITATION.sub("", content).strip()
         return Answer(answer, citations) if answer != "NO_ANSWER" else Answer("", [])
+
+
+async def check_connection(provider):
+    async def check(operation):
+        try:
+            async with asyncio.timeout(25):
+                message = await operation()
+        except TimeoutError:
+            return {"ok": False, "message": "The request timed out. Check the API URL or try again."}
+        except ProviderError as error:
+            return {"ok": False, "message": str(error)}
+        return {"ok": True, "message": message}
+
+    async def chat():
+        reply = await provider.answer(
+            "What is the sample color?", [{"name": "Connection check", "content": CHECK_TEXT}], "",
+        )
+        if not reply.answer.strip():
+            raise ProviderError("The chat model responded without an answer. Check the model ID.")
+        return "The chat model returned an answer."
+
+    async def embeddings():
+        vector, = await provider.embed([CHECK_TEXT])
+        return f"The embedding model returned {len(vector) // 4} dimensions."
+
+    chat_result, embeddings_result = await asyncio.gather(check(chat), check(embeddings))
+    return {"chat": chat_result, "embeddings": embeddings_result}

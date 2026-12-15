@@ -7,7 +7,7 @@ Deploy a document Q&A pilot for one customer. Upload PDF and Markdown files, che
 ## Deploy on Railway
 
 1. Select **Deploy on Railway** and choose a workspace.
-2. Enter `OPENAI_API_KEY`, save the configuration, and select **Deploy**. The template creates the `/data` volume, assigns an HTTPS domain, and generates `ADMIN_PASSWORD`.
+2. Select **Configure**. For OpenAI, enter `OPENAI_API_KEY`. For another provider, enter its base URL, key if required, and chat and embedding model IDs in the same form. Save the configuration and select **Deploy**. The template creates the `/data` volume, assigns an HTTPS domain, and generates `ADMIN_PASSWORD`.
 3. Open the service domain and sign in with the password in **Variables → ADMIN_PASSWORD**.
 
 [View the Railway template](https://railway.com/deploy/rW9quU)
@@ -46,7 +46,7 @@ SQLite and the uploaded files are stored in the `data` directory by default. To 
 
 ## Run locally with Docker or Python
 
-Create a `.env` file next to `compose.yaml`. Set a unique administrator password of at least 16 characters and an active OpenAI API key.
+Create a `.env` file next to `compose.yaml` using `.env.example` as a starting point. Set a unique administrator password of at least 16 characters and an active OpenAI API key if you use OpenAI.
 
 ```env
 ADMIN_PASSWORD=
@@ -63,8 +63,8 @@ For development with Python 3.12, install `requirements.txt` in a virtual enviro
 
 ## Share your first pilot
 
-1. Sign in, upload PDFs with selectable text or UTF-8 Markdown, and wait until the files show **Ready**.
-2. Choose **Preview chat** and ask a question that the documents answer.
+1. Sign in and select **Test connection** to check chat and embeddings independently. The checks send a short sample prompt and text to your provider.
+2. Upload PDFs with selectable text or UTF-8 Markdown. To try the flow with sample documents, choose **Load demo documents**, wait until the files show **Ready**, and select **Try the sample question**. The launch date is on page 2 of the sample PDF. Use **Preview chat** to ask about your own documents.
 3. Under **Guest access**, set an expiration and question limit, select **Create link**, and copy the link. Try it in a private browser window.
 4. Open a reference to see its excerpt. PDF references also link to the cited page. Use **Revoke** to close access through a guest link.
 
@@ -72,7 +72,7 @@ A pilot supports up to 50 documents and 96 MiB of uploads, with a 12 MiB limit p
 
 ## Use an OpenAI-compatible model provider
 
-Set these variables in the Railway service's **Variables** tab and deploy the changes, or set them in the `.env` file next to `compose.yaml` and run `docker compose up -d`. With only `OPENAI_API_KEY`, Pilot RAG uses OpenAI for chat and embeddings.
+Set these variables in the template's **Configure** form before the first deploy. For an existing Railway service, edit its **Variables** and deploy the changes. For Docker Compose, set them in `.env` and run `docker compose up -d`. With only `OPENAI_API_KEY`, Pilot RAG uses OpenAI for chat and embeddings.
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
@@ -98,7 +98,7 @@ EMBEDDING_API_KEY=<your-openai-api-key>
 EMBEDDING_MODEL=text-embedding-3-small
 ```
 
-For a keyless provider on Railway, clear the `OPENAI_API_KEY` variable when you configure the custom URL after creating the service from the template. Configure both endpoints before deploying the variable changes.
+For a keyless provider, leave its API key blank and set the matching base URL and model IDs. If you deploy with the OpenAI defaults and no key, **Test connection** will report the missing key.
 
 Pilot RAG sends document text and search queries to the embedding endpoint. It sends the question and retrieved excerpts to the chat endpoint. Use HTTPS for services outside your private network. Changing the embedding URL, model, dimensions, or revision queues existing uploads for reindexing. Uploaded files and guest links are preserved. Previously copied excerpt URLs may need to be reopened from a new answer after reindexing. Changes to the chat model or API keys preserve the index.
 
@@ -152,7 +152,7 @@ In Railway, open **Workspace settings → Templates → New Template** and use y
 | Persistent volume | `/data`, 512 MB or larger |
 | Replicas | 1 |
 | `ADMIN_PASSWORD` | `${{secret(48)}}` |
-| `OPENAI_API_KEY` | Required at deploy time, with an empty default |
+| Model provider variables | Optional template inputs with empty values. Describe when to set each variable. |
 | `PORT` | `8000` |
 | `RAILWAY_RUN_UID` | `0`. Startup prepares the volume, then drops to UID 10001. |
 
@@ -162,4 +162,4 @@ Create the template, then use its share URL for your deploy button. For a custom
 
 `.railway/railway.ts` defines the service, build, health check, environment variables, and volume. Add `OPENAI_API_KEY` as a shared variable in your target environment, and set `PILOT_GITHUB_REPO` locally to `owner/repository`. For a different branch, set `PILOT_GITHUB_BRANCH`.
 
-Install the SDK with `npm install --prefix .railway railway`. Use the current Railway CLI to link a dedicated project with `railway link`, then run `railway config plan` and `railway config apply`. Select **Networking → Generate Domain** on the resulting service. To turn the project into a template, choose **Generate Template from Project** and make `OPENAI_API_KEY` a required input. [Railway IaC](https://docs.railway.com/infrastructure-as-code) · [Public domains](https://docs.railway.com/networking/domains/working-with-domains)
+Install the SDK with `npm install --prefix .railway railway`. Use the current Railway CLI to link a dedicated project with `railway link`, then run `railway config plan` and `railway config apply`. Select **Networking → Generate Domain** on the resulting service. To turn the project into a template, choose **Generate Template from Project** and add the model provider variables as optional deployment inputs. [Railway IaC](https://docs.railway.com/infrastructure-as-code) · [Public domains](https://docs.railway.com/networking/domains/working-with-domains)

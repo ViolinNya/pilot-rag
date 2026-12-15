@@ -54,13 +54,6 @@ class ModelSettings:
         embedding_key = os.getenv("EMBEDDING_API_KEY", "").strip() or (
             chat_key if embedding_url == chat_url else ""
         )
-        for url, key, variable in (
-            (chat_url, chat_key, "OPENAI_API_KEY"),
-            (embedding_url, embedding_key, "EMBEDDING_API_KEY"),
-        ):
-            if urlsplit(url).hostname == "api.openai.com" and not key:
-                raise RuntimeError(f"Set {variable} to use the OpenAI API.")
-
         chat_model = (os.getenv("CHAT_MODEL") or DEFAULT_CHAT_MODEL).strip()
         embedding_model = (os.getenv("EMBEDDING_MODEL") or DEFAULT_EMBEDDING_MODEL).strip()
         if not chat_model or not embedding_model:

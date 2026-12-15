@@ -6,10 +6,13 @@ const input = document.querySelector("#files");
 const uploadButton = document.querySelector("#upload-button");
 const fileSelection = document.querySelector("#file-selection");
 const notice = document.querySelector("#admin-status");
+const connectionForm = document.querySelector("#connection-form");
+const connectionResult = document.querySelector("#connection-result");
 const inviteForm = document.querySelector("#invite-form");
 const inviteButton = document.querySelector("#invite-button");
 const documents = document.querySelector("#document-list");
 const invites = document.querySelector("#invite-list");
+const demo = document.querySelector("#demo-result");
 const shareResult = document.querySelector("#share-result");
 const shareURL = document.querySelector("#share-url");
 let creatingInvite = false;
@@ -59,6 +62,33 @@ async function request(url, options) {
   return result;
 }
 
+connectionForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = connectionForm.querySelector("button");
+  const rows = [
+    ["Chat", "chat", document.querySelector("#chat-connection")],
+    ["Embeddings", "embeddings", document.querySelector("#embedding-connection")],
+  ];
+  button.disabled = true;
+  button.textContent = "Testing…";
+  connectionResult.hidden = true;
+  showNotice("");
+  try {
+    const result = await request(connectionForm.action, {method: "POST", body: new FormData(connectionForm)});
+    for (const [label, key, row] of rows) {
+      const state = result[key].ok ? "connected" : "check failed";
+      row.textContent = `${label} ${state}. ${result[key].message}`;
+      row.classList.toggle("error-text", !result[key].ok);
+    }
+    connectionResult.hidden = false;
+  } catch (error) {
+    showNotice(error.message, true);
+  } finally {
+    button.textContent = "Test connection";
+    button.disabled = false;
+  }
+});
+
 function setInviteButton() {
   inviteButton.disabled = creatingInvite || !documents.querySelector('[data-status="ready"]');
 }
@@ -75,6 +105,7 @@ async function refreshLists() {
   const status = await request("/admin/status");
   updateFragment(documents, status.documents);
   updateFragment(invites, status.invites);
+  updateFragment(demo, status.demo);
   setInviteButton();
   if (status.pending) {
     refreshTimer = setTimeout(poll, 1200);

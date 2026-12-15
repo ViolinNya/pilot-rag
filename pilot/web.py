@@ -19,7 +19,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from .config import Settings
 from .connector import build_connector
-from .provider import CompatibleProvider, ProviderError
+from .demo import PDF_NAME, QUESTION as DEMO_QUESTION, demo_documents
+from .provider import CompatibleProvider, ProviderError, check_connection
 from .retrieval import extract_page, index_forever, retrieve
 from .store import LimitError, Store
 
@@ -213,6 +214,7 @@ def create_app(settings=None, provider_factory=CompatibleProvider):
         return render(
             request, "admin.html", admin=True, csrf=csrf_token(request),
             documents=store.documents(), invites=store.invites(), now=int(time.time()),
+            models=settings.models, demo_question=DEMO_QUESTION, demo_pdf=PDF_NAME,
             flash=request.session.pop("flash", None),
         )
 
@@ -223,8 +225,28 @@ def create_app(settings=None, provider_factory=CompatibleProvider):
         return {
             "documents": fragment("documents.html", documents=documents),
             "invites": fragment("invites.html", invites=store.invites(), now=int(time.time())),
+            "demo": fragment("demo.html", documents=documents, demo_question=DEMO_QUESTION, demo_pdf=PDF_NAME),
             "pending": any(document["status"] in ("queued", "indexing") for document in documents),
         }
+
+    @app.post("/admin/check-connection")
+    async def check_models(request: Request, csrf: str = Form()):
+        require_admin(request, csrf)
+        return await check_connection(request.app.state.provider)
+
+    @app.post("/admin/demo")
+    async def load_demo(request: Request, csrf: str = Form()):
+        require_admin(request, csrf)
+        try:
+            count = store.add_documents(demo_documents(), skip_existing=True)
+        except LimitError as error:
+            request.session["flash"] = {"text": str(error), "error": True}
+        else:
+            if count:
+                request.app.state.index_wake.set()
+            message = "Demo documents queued for indexing." if count else "Demo documents are already uploaded."
+            request.session["flash"] = {"text": message, "error": False}
+        return RedirectResponse("/admin#demo", status_code=303)
 
     @app.post("/admin/upload", max_body_size=MAX_UPLOAD_BODY)
     async def upload(request: Request):
@@ -288,13 +310,16 @@ def create_app(settings=None, provider_factory=CompatibleProvider):
         return response
 
     @app.get("/chat", response_class=HTMLResponse)
-    async def chat(request: Request, preview: bool = False):
+    async def chat(request: Request, preview: bool = False, demo: bool = False):
         invite = store.invite(guest_token(request))
         admin_preview = bool(request.session.get("admin")) and (preview or not invite)
         if not (invite or admin_preview):
             return not_found(request, 403)
         remaining = None if admin_preview else invite["question_limit"] - invite["used"]
-        return render(request, "chat.html", preview=admin_preview, remaining=remaining)
+        return render(
+            request, "chat.html", preview=admin_preview, remaining=remaining,
+            initial_question=DEMO_QUESTION if demo and admin_preview else "",
+        )
 
     @app.post("/chat/question")
     async def answer_question(request: Request, payload: Question):

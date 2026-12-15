@@ -64,6 +64,7 @@ def build(version):
             "--workpath", str(work / "build"), "--specpath", str(work),
             "--add-data", f"{ROOT / 'pilot/templates'}:pilot/templates",
             "--add-data", f"{ROOT / 'pilot/static'}:pilot/static",
+            "--add-data", f"{ROOT / 'pilot/demo-schedule.pdf'}:pilot",
             "--collect-submodules", "uvicorn", "--copy-metadata", "mcp",
             "scripts/release_launcher.py",
         ], cwd=ROOT, check=True)

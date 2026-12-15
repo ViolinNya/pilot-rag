@@ -88,9 +88,16 @@ class Store:
                 )
             db.execute("UPDATE documents SET status = 'queued' WHERE status = 'indexing'")
 
-    def add_documents(self, uploads):
+    def add_documents(self, uploads, *, skip_existing=False):
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            if skip_existing:
+                uploads = [
+                    upload for upload in uploads if not db.execute(
+                        "SELECT 1 FROM documents WHERE name = ? AND kind = ? AND payload = ? LIMIT 1",
+                        upload,
+                    ).fetchone()
+                ]
             count, total = db.execute(
                 "SELECT COUNT(*), COALESCE(SUM(length(payload)), 0) FROM documents"
             ).fetchone()
@@ -104,6 +111,7 @@ class Store:
                    VALUES (?, ?, ?, ?, 'queued', ?)""",
                 [(uuid.uuid4().hex, name, kind, payload, now) for name, kind, payload in uploads],
             )
+            return len(uploads)
 
     def documents(self):
         with self.connection() as db:

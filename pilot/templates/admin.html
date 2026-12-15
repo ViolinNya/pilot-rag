@@ -14,6 +14,21 @@
 <p class="intro">Upload PDF or Markdown files for this pilot.</p>
 {% if flash %}<p role="status" class="notice {% if flash.error %}error{% endif %}">{{ flash.text }}</p>{% endif %}
 <div id="admin-status" role="status" class="notice" hidden></div>
+<section class="setup-panel" aria-labelledby="provider-title">
+  <h2 id="provider-title">Model connection</h2>
+  <dl class="model-summary">
+    <div><dt>Chat</dt><dd>{{ models.chat.model }} <span class="muted">{{ models.chat.base_url }}</span></dd></div>
+    <div><dt>Embeddings</dt><dd>{{ models.embeddings.model }} <span class="muted">{{ models.embeddings.base_url }}</span></dd></div>
+  </dl>
+  <form id="connection-form" action="/admin/check-connection" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="secondary" type="submit">Test connection</button>
+  </form>
+  <div id="connection-result" class="connection-result" role="status" hidden>
+    <p id="chat-connection"></p>
+    <p id="embedding-connection"></p>
+  </div>
+</section>
 <form id="upload-form" class="drop-area" action="/admin/upload" method="post" enctype="multipart/form-data">
   <input id="csrf" type="hidden" name="csrf" value="{{ csrf }}">
   <strong>Drop files here</strong>
@@ -26,6 +41,15 @@
   <output id="file-selection" for="files" aria-live="polite"></output>
 </form>
 <div id="document-list">{% include "documents.html" %}</div>
+<section id="demo" class="setup-panel demo-panel" aria-labelledby="demo-title">
+  <h2 id="demo-title">Try sample documents</h2>
+  <p class="intro">Load a sample PDF and Markdown file to try questions and citations.</p>
+  <form action="/admin/demo" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="secondary" type="submit">Load demo documents</button>
+  </form>
+  <div id="demo-result">{% include "demo.html" %}</div>
+</section>
 <section class="share" aria-labelledby="share-title">
   <h2 id="share-title">Guest access</h2>
   <p class="intro">Set how long guests can use the chat and how many questions they can ask.</p>
