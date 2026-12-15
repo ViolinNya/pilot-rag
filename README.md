@@ -1,6 +1,16 @@
 # Pilot RAG
 
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/rW9quU)
+
 Один экземпляр для одного пилота. Разработчик загружает документы, проверяет чат и создаёт гостевую ссылку. Гость задаёт вопросы без аккаунта и может открыть процитированный фрагмент или отдельную страницу PDF.
+
+## Запуск на Railway
+
+1. Нажмите **Deploy on Railway** и выберите рабочее пространство.
+2. Укажите `OPENAI_API_KEY`, сохраните настройки и нажмите **Deploy**. Шаблон подключит том `/data`, выделит HTTPS-адрес и сгенерирует `ADMIN_PASSWORD`.
+3. Откройте домен сервиса и войдите в админку с паролем из **Variables → ADMIN_PASSWORD**.
+
+Настройки и содержимое шаблона можно посмотреть на [странице Pilot RAG в Railway](https://railway.com/deploy/rW9quU).
 
 ## Запуск локально
 
@@ -19,21 +29,20 @@ docker compose up --build -d
 
 Для разработки без Docker установите Python 3.12, создайте виртуальное окружение и установите зависимости из requirements.txt. Перед python -m pilot передайте ADMIN_PASSWORD и OPENAI_API_KEY через окружение. Переменная DATA_DIR задаёт каталог данных, по умолчанию data.
 
-## Шаблон Railway
+## Как создать свой шаблон Railway
 
-### Настройка шаблона один раз
-
-Поместите исходники в GitHub-репозиторий, доступный тем, кто будет разворачивать шаблон. Откройте Railway → **Workspace settings → Templates → New Template** и добавьте этот репозиторий как источник одного сервиса.
+Откройте Railway → **Workspace settings → Templates → New Template** и укажите свой GitHub-репозиторий с исходниками как источник одного сервиса.
 
 | Параметр сервиса | Значение |
 | --- | --- |
 | Сборка | Dockerfile из корня репозитория |
 | Healthcheck path | /health |
-| Public Networking | HTTP с доменом Railway |
+| Public Networking | HTTP с доменом Railway, порт 8000 |
 | Persistent volume | /data, 512 МБ или больше |
 | Реплики | 1 |
 | ADMIN_PASSWORD | `${{secret(48)}}` |
 | OPENAI_API_KEY | Обязательное поле при развёртывании. Оставьте ключ пустым в шаблоне |
+| PORT | 8000 |
 | RAILWAY_RUN_UID | 0. Приложение настраивает права на том и запускается от пользователя с UID 10001 |
 
 Нажмите **Create Template** и скопируйте URL шаблона. Railway выдаёт его после создания. Этот URL используется кнопкой **Deploy on Railway**. [Создание шаблона](https://docs.railway.com/templates/create) · [Ссылка и кнопка Deploy](https://docs.railway.com/templates/publish-and-share)
