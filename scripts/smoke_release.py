@@ -25,16 +25,16 @@ class ModelHandler(BaseHTTPRequestHandler):
         if self.path == "/v1/embeddings" and request["model"] == "smoke-embed":
             result = {"data": [{"embedding": [1, 0]} for _ in request["input"]]}
         elif self.path == "/v1/chat/completions" and request["model"] == "smoke-chat":
-            context = json.loads(request["messages"][1]["content"])
-            question = context["question"]
-            if question == "What is the sample color?":
-                fact = "The sample color is blue."
-            elif question == "When does the Atlas pilot launch?":
-                fact = DEMO_FACT
+            messages = request["messages"]
+            if len(messages) == 1:
+                assert messages[0]["role"] == "user" and "READY" in messages[0]["content"]
+                content = "READY"
             else:
-                fact = FACT
-            source = next(item["number"] for item in context["excerpts"] if fact in item["text"])
-            result = {"choices": [{"message": {"content": f"{fact} [{source}]"}}]}
+                context = json.loads(messages[1]["content"])
+                fact = DEMO_FACT if context["question"] == "When does the Atlas pilot launch?" else FACT
+                source = next(item["number"] for item in context["excerpts"] if fact in item["text"])
+                content = f"{fact} [{source}]"
+            result = {"choices": [{"message": {"content": content}}]}
         else:
             self.send_error(404)
             return
