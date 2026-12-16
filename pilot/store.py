@@ -172,6 +172,20 @@ class Store:
         with self.connection() as db:
             return bool(db.execute("DELETE FROM documents WHERE id = ?", (document_id,)).rowcount)
 
+    def has_indexed_chunks(self):
+        with self.connection() as db:
+            return bool(db.execute(
+                "SELECT EXISTS(SELECT 1 FROM chunks c JOIN documents d ON c.document_id = d.id WHERE d.status = 'ready')"
+            ).fetchone()[0])
+
+    @contextmanager
+    def chunk_texts(self):
+        with self.connection() as db:
+            yield db.execute(
+                """SELECT c.id, c.content FROM chunks c JOIN documents d ON c.document_id = d.id
+                   WHERE d.status = 'ready'"""
+            )
+
     @contextmanager
     def search_rows(self):
         with self.connection() as db:

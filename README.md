@@ -63,7 +63,7 @@ Run `pilot-rag evaluate` after setup, or run `python -m pilot evaluate` with the
 
 The `atlas-v1` suite indexes sample files in a temporary SQLite database and uses the configured provider. Six questions check PDF pages, Markdown headings, and facts in the answer. Two questions check that Pilot RAG withholds an answer when the documents contain no supporting information. The evaluation uses the same retrieval and citation checks as guest chat and exits with status `1` when a case fails, or `2` if configuration or a provider request fails.
 
-The report includes semantic Hit@1 and Hit@6 and a separate exact identifier baseline for similar-looking SKUs and error codes. An exact match with a lower rank number than the semantic result identifies a case worth testing with exact-term search. The baseline uses exact token boundaries on the sample index. Guest chat uses semantic retrieval.
+The report compares the rankings used by guest chat with a semantic-only baseline and exact identifier matches for SKUs and error codes. It includes Hit@1 and Hit@6 for chat retrieval and for the semantic baseline.
 
 ## Share your first pilot
 
@@ -71,6 +71,8 @@ The report includes semantic Hit@1 and Hit@6 and a separate exact identifier bas
 2. Upload PDFs with selectable text or UTF-8 Markdown. To try the flow with sample documents, choose **Load demo documents**, wait until the files show **Ready**, and select **Try the sample question**. The launch date is on page 2 of the sample PDF. Use **Preview chat** to ask about your own documents.
 3. Under **Guest access**, set an expiration and question limit, select **Create link**, and copy the link. Try it in a private browser window.
 4. Open a reference to see its excerpt. PDF references also link to the cited page. Use **Revoke** to close access through a guest link.
+
+Guest chat and MCP search match identifiers such as `CTL-401`, `E-104`, `ERR_502`, and `0x80070005` as whole, case-insensitive tokens in indexed text. When the current question contains a code, search uses only excerpts containing a requested code. If any requested code is absent, chat returns no answer and MCP search returns an empty result. Questions without a code use semantic search. Existing documents support exact lookup as soon as the app is upgraded.
 
 A pilot supports up to 50 documents and 96 MiB of uploads, with a 12 MiB limit per file. The volume holds `pilot.sqlite3`, including the original files, vectors, indexing queue, and guest links.
 

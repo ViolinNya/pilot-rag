@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 from .demo import MARKDOWN_NAME, PDF_NAME, demo_documents
 from .provider import CompatibleProvider
-from .retrieval import SEARCH_COUNT, index_document, resolve_citations, retrieve
+from .retrieval import SEARCH_COUNT, grounded_answer, identifiers, index_document, retrieve
 from .store import Store
 
 
@@ -75,8 +75,7 @@ CASES = (
 
 
 def exact_matches(sources, identifier):
-    pattern = re.compile(rf"(?<![\w-]){re.escape(identifier)}(?![\w-])", re.IGNORECASE)
-    return [source for source in sources if pattern.search(source["content"])]
+    return [source for source in sources if identifier in identifiers(source["content"])]
 
 
 def rank(sources, expected):
@@ -102,11 +101,10 @@ async def evaluate(models):
 
 async def evaluate_case(store, provider, corpus, case):
     retrieved = await retrieve(store, provider, case.question, "")
-    reply = await provider.answer(case.question, retrieved, "")
-    citations = resolve_citations(store, reply, retrieved)
+    semantic = await retrieve(store, provider, case.question, "", semantic_only=True) if case.identifier else retrieved
+    answer, citations = await grounded_answer(store, provider, case.question, "", retrieved)
     shown = [Source.from_record(source).label() for source in citations]
     expected_label = case.expected.label() if case.expected else None
-    answer = reply.answer if citations else None
     facts_ok = bool(answer) and all(
         re.search(rf"(?<!\w){re.escape(fact)}(?!\w)", answer, re.IGNORECASE) for fact in case.facts
     )
@@ -115,7 +113,7 @@ async def evaluate_case(store, provider, corpus, case):
     return {
         "case": case.name, "question": case.question, "identifier": case.identifier or None,
         "expected_source": expected_label, "expected_facts": case.facts,
-        "semantic_rank": rank(retrieved, case.expected),
+        "semantic_rank": rank(semantic, case.expected), "retrieval_rank": rank(retrieved, case.expected),
         "exact_rank": rank(exact, case.expected), "exact_matches": len(exact) if case.identifier else None,
         "citations": shown, "answer": answer, "facts_ok": facts_ok, "citations_ok": citations_ok,
         "passed": (facts_ok and citations_ok) if case.expected else answer is None,
@@ -130,6 +128,8 @@ def report(results, models, *, as_json):
         "answerable": len(answerable),
         "semantic_hit_at_1": sum(result["semantic_rank"] == 1 for result in answerable),
         f"semantic_hit_at_{SEARCH_COUNT}": sum(result["semantic_rank"] is not None for result in answerable),
+        "retrieval_hit_at_1": sum(result["retrieval_rank"] == 1 for result in answerable),
+        f"retrieval_hit_at_{SEARCH_COUNT}": sum(result["retrieval_rank"] is not None for result in answerable),
         "correct_citations": sum(result["citations_ok"] for result in answerable),
         "answers_with_expected_facts": sum(result["facts_ok"] for result in answerable),
         "answers_with_correct_citations": sum(result["passed"] for result in answerable),
@@ -149,6 +149,8 @@ def report(results, models, *, as_json):
         print(f"atlas-v1 | chat {models.chat.model} | embeddings {models.embeddings.model}")
         print(f"Semantic lookup: Hit@1 {metrics['semantic_hit_at_1']}/{len(answerable)}, "
               f"Hit@{SEARCH_COUNT} {metrics[f'semantic_hit_at_{SEARCH_COUNT}']}/{len(answerable)}")
+        print(f"Chat retrieval: Hit@1 {metrics['retrieval_hit_at_1']}/{len(answerable)}, "
+              f"Hit@{SEARCH_COUNT} {metrics[f'retrieval_hit_at_{SEARCH_COUNT}']}/{len(answerable)}")
         print(f"Answers with correct citations: {metrics['answers_with_correct_citations']}/{len(answerable)}")
         print(f"Correct sources: {metrics['correct_citations']}/{len(answerable)} | "
               f"Answers containing expected facts: {metrics['answers_with_expected_facts']}/{len(answerable)}")
@@ -158,7 +160,8 @@ def report(results, models, *, as_json):
         for result in results:
             outcome = "PASS" if result["passed"] else "FAIL"
             print(f"{outcome} {result['case']} | semantic rank {result['semantic_rank'] or '-'} | "
-                  f"exact rank {result['exact_rank'] or '-'} | expected {result['expected_source'] or 'no answer'}")
+                  f"chat rank {result['retrieval_rank'] or '-'} | exact rank {result['exact_rank'] or '-'} | "
+                  f"expected {result['expected_source'] or 'no answer'}")
             if not result["passed"]:
                 print(f"  Returned citations: {', '.join(result['citations']) or 'none'}")
     return 0 if all(result["passed"] for result in results) else 1

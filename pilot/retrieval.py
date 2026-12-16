@@ -17,6 +17,10 @@ SEARCH_COUNT = 6
 MAX_DOCUMENT_CHUNKS = 400
 MAX_PDF_PAGES = 250
 HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$")
+IDENTIFIER = re.compile(
+    r"(?<![\w-])(?:[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)+|0[xX][0-9A-Fa-f]+)(?![\w-])"
+)
+HYPHENS = str.maketrans("\u2010\u2011", "--")
 
 
 class DocumentError(Exception):
@@ -121,6 +125,55 @@ def resolve_citations(store, reply, sources):
     return [current[chunk_id] for chunk_id in ids] if all(chunk_id in current for chunk_id in ids) else []
 
 
+def identifiers(text):
+    return {
+        token.upper() for token in IDENTIFIER.findall(text.translate(HYPHENS))
+        if any(character.isdigit() for character in token)
+    }
+
+
+async def grounded_answer(store, provider, question, previous_question, sources):
+    if not sources:
+        return None, []
+    reply = await provider.answer(question, sources, previous_question)
+    citations = resolve_citations(store, reply, sources)
+    required = identifiers(question)
+    if required:
+        cited_identifiers = set().union(*(identifiers(row["content"]) for row in citations))
+        if not (required | identifiers(reply.answer)) <= cited_identifiers:
+            return None, []
+    return (reply.answer if citations else None), citations
+
+
+def exact_candidates(store, required):
+    candidates = {}
+    with store.chunk_texts() as rows:
+        for row in rows:
+            matched = required & identifiers(row["content"])
+            if matched:
+                candidates[row["id"]] = matched
+    return candidates
+
+
+def select_exact_ids(ranked, candidates, required):
+    # Reserve the best-ranked evidence for each requested code before filling remaining slots.
+    remaining = set(required)
+    selected = set()
+    for chunk_id in ranked:
+        if remaining & candidates[chunk_id]:
+            selected.add(chunk_id)
+            remaining.difference_update(candidates[chunk_id])
+        if not remaining:
+            break
+    if remaining or len(selected) > SEARCH_COUNT:
+        return []
+    for chunk_id in ranked:
+        if len(selected) == SEARCH_COUNT:
+            break
+        selected.add(chunk_id)
+    return [chunk_id for chunk_id in ranked if chunk_id in selected]
+
+
 async def index_forever(store, provider, wake):
     while True:
         wake.clear()
@@ -137,23 +190,47 @@ async def index_forever(store, provider, wake):
             store.fail_document(document["id"], "Indexing failed. Retry or upload another file.")
 
 
-async def retrieve(store, provider, question, previous_question):
-    if not any(row["status"] == "ready" for row in store.documents()):
+async def retrieve(store, provider, question, previous_question, *, semantic_only=False):
+    if not store.has_indexed_chunks():
         return []
+    required = set() if semantic_only else identifiers(question)
+    candidates = None
     query = question if not previous_question else f"{previous_question}\n{question}"
+    if required:
+        candidates = await asyncio.to_thread(exact_candidates, store, required)
+        found = set().union(*candidates.values())
+        if not required <= found:
+            return []
+        if len(candidates) == 1:
+            return list(store.sources(list(candidates)).values())
+        query = question
+
+    ranked = await semantic_ids(store, provider, query, candidates)
+    ids = select_exact_ids(ranked, candidates, required) if candidates else ranked[:SEARCH_COUNT]
+    sources = store.sources(ids)
+    if required and not required <= set().union(*(identifiers(row["content"]) for row in sources.values())):
+        return []
+    return [sources[chunk_id] for chunk_id in ids if chunk_id in sources]
+
+
+async def semantic_ids(store, provider, query, candidates):
     vector, = await provider.embed([query])
     query_vector = np.frombuffer(vector, dtype="<f4")
     matches = []
     with store.search_rows() as cursor:
         while rows := cursor.fetchmany(256):
+            if candidates is not None:
+                rows = [row for row in rows if row["id"] in candidates]
+                if not rows:
+                    continue
             if any(len(row["embedding"]) != len(vector) for row in rows):
                 raise ProviderError(DIMENSION_MISMATCH)
             matrix = np.stack([np.frombuffer(row["embedding"], dtype="<f4") for row in rows])
             scores = matrix @ query_vector
-            positions = np.argsort(-scores, kind="stable")[:SEARCH_COUNT]
+            positions = np.argsort(-scores, kind="stable")
+            if candidates is None:
+                positions = positions[:SEARCH_COUNT]
             matches.extend((scores[position], rows[position]["id"]) for position in positions)
 
     matches.sort(key=lambda match: match[0], reverse=True)
-    ids = [chunk_id for _, chunk_id in matches[:SEARCH_COUNT]]
-    sources = store.sources(ids)
-    return [sources[chunk_id] for chunk_id in ids if chunk_id in sources]
+    return [chunk_id for _, chunk_id in matches]

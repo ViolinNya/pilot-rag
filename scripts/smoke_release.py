@@ -16,17 +16,21 @@ import httpx
 TOKEN = "release-smoke-test-token-for-loopback-only"
 FACT = "The handbook's approval code is MAPLE-942."
 DEMO_FACT = "The Atlas pilot launches on Tuesday at 16:30 UTC."
+WARRANTY = "The CTL-401 controller has a 24-month warranty."
+WRONG_WARRANTY = "The CTL-410 controller has a 12-month warranty."
+MISSING_CODE_QUESTION = "What is the warranty term for CTL-999?"
+KNOWN_CODE_QUESTION = "What is the warranty term for ctl\u2011401?"
 CONFIG_NAME = "pilot-rag.local.json"
 TERMS = ("launch", "review", "support", "ctl-401", "ctl-410", "e-104", "e-140", "kit-a17", "kit-a71")
 EVAL_FACTS = {
     "What weekday and UTC time does the Atlas pilot launch?": DEMO_FACT,
     "How many minutes before the Atlas pilot launch does the review start?": "The launch review starts 30 minutes beforehand.",
     "What email address handles Atlas pilot support requests?": "support@example.com",
-    "What is the warranty term for CTL-401?": "The CTL-401 controller has a 24-month warranty.",
+    "What is the warranty term for CTL-401?": WARRANTY,
+    KNOWN_CODE_QUESTION: WARRANTY,
     "What should I do before restarting the gateway for E-104?": "reseat the upstream cable",
     "Which replacement filter SKU does KIT-A71 use?": "FLT-230",
     "What is the annual price of the Atlas pilot in euros?": "",
-    "What is the warranty term for CTL-999?": "",
     "When does the Atlas pilot launch?": DEMO_FACT,
 }
 
@@ -49,7 +53,10 @@ class ModelHandler(BaseHTTPRequestHandler):
                 context = json.loads(messages[1]["content"])
                 fact = EVAL_FACTS.get(context["question"], FACT)
                 content = "NO_ANSWER"
-                if fact:
+                if context["question"] in {MISSING_CODE_QUESTION, "Is CTL-401 covered?"}:
+                    # Mimic a model that substitutes a similar part number despite the question.
+                    content = f"{WRONG_WARRANTY} [1]"
+                elif fact:
                     source = next(item["number"] for item in context["excerpts"] if fact in item["text"])
                     content = f"{fact} [{source}]"
             result = {"choices": [{"message": {"content": content}}]}
@@ -111,13 +118,15 @@ def check_pilot(process, origin, config_path):
             admin.post("/admin/demo", data={"csrf": token}).raise_for_status()
         admin.post("/admin/upload", data={"csrf": token}, files=[
             ("files", ("Handbook.md", f"# Approvals\n\n{FACT}\n", "text/markdown")),
+            ("files", ("Catalog.md", f"# CTL-401\n{WARRANTY}\n\n# CTL-410\n{WRONG_WARRANTY}\n\n"
+                                   "# CTL-9990\nCTL-9990 is a spare part.\n", "text/markdown")),
         ]).raise_for_status()
         for _ in range(150):
             state = admin.get("/admin/status").raise_for_status().json()
             if not state["pending"]:
                 break
             time.sleep(0.1)
-        assert state["documents"].count('data-status="ready"') == 3, state
+        assert state["documents"].count('data-status="ready"') == 4, state
         assert "Try the sample question" in state["demo"]
         preview = admin.get("/chat?preview=true&demo=true").raise_for_status()
         assert ">When does the Atlas pilot launch?</textarea>" in preview.text
@@ -142,6 +151,15 @@ def check_pilot(process, origin, config_path):
         pdf = guest.get(f'/source/{demo["id"]}/page.pdf').raise_for_status()
         assert pdf.headers["content-type"] == "application/pdf" and pdf.content.startswith(b"%PDF-")
 
+        answer = guest.post("/chat/question", json={"question": KNOWN_CODE_QUESTION}).raise_for_status().json()
+        assert answer["answer"] == WARRANTY and answer["remaining"] == 7, answer
+        warranty, = answer["citations"]
+        assert warranty["section"] == "CTL-401", warranty
+
+        for remaining, code_question in zip((6, 5), ("Is CTL-401 covered?", MISSING_CODE_QUESTION)):
+            answer = guest.post("/chat/question", json={"question": code_question}).raise_for_status().json()
+            assert answer == {"answer": None, "citations": [], "remaining": remaining}, answer
+
         headers = {"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25"}
         search = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
             "name": "search", "arguments": {"query": question},
@@ -155,6 +173,17 @@ def check_pilot(process, origin, config_path):
         }}
         result = guest.post("/mcp", headers=headers, json=fetch).raise_for_status().json()["result"]
         assert FACT in result["structuredContent"]["text"], result
+        search["params"]["arguments"]["query"] = KNOWN_CODE_QUESTION
+        result = guest.post("/mcp", headers=headers, json=search).raise_for_status().json()["result"]
+        hit, = result["structuredContent"]["results"]
+        assert hit["id"] == warranty["id"], hit
+        search["params"]["arguments"]["query"] = "Compare CTL-401 with CTL-410"
+        result = guest.post("/mcp", headers=headers, json=search).raise_for_status().json()["result"]
+        titles = {item["title"].partition(" — ")[2] for item in result["structuredContent"]["results"]}
+        assert titles == {"CTL-401", "CTL-410"}, titles
+        search["params"]["arguments"]["query"] = MISSING_CODE_QUESTION
+        result = guest.post("/mcp", headers=headers, json=search).raise_for_status().json()["result"]
+        assert result["structuredContent"]["results"] == [], result
 
 
 def verify(executable):
@@ -187,9 +216,12 @@ def verify(executable):
             result = subprocess.run([str(executable), "evaluate", "--json"], cwd=data_dir, env=env,
                                     capture_output=True, text=True, timeout=60)
             assert result.returncode == 0, (result.stderr, result.stdout)
-            metrics = json.loads(result.stdout)["metrics"]
+            evaluation = json.loads(result.stdout)
+            metrics = evaluation["metrics"]
             assert metrics["answers_with_correct_citations"] == 6 and metrics["correct_refusals"] == 2, metrics
             assert metrics["identifier_exact_hit_at_1"] == 3, metrics
+            code_cases = [case for case in evaluation["cases"] if case["identifier"] and case["expected_source"]]
+            assert len(code_cases) == 3 and all(case["retrieval_rank"] == 1 for case in code_cases), code_cases
             negative = subprocess.run([str(executable), "evaluate", "--json"], cwd=data_dir,
                                       env=dict(env, CHAT_MODEL="smoke-no-citations"),
                                       capture_output=True, text=True, timeout=60)

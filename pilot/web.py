@@ -21,7 +21,7 @@ from .config import Settings
 from .connector import build_connector
 from .demo import PDF_NAME, QUESTION as DEMO_QUESTION, demo_documents
 from .provider import CompatibleProvider, ProviderError, check_connection
-from .retrieval import extract_page, index_forever, resolve_citations, retrieve
+from .retrieval import extract_page, grounded_answer, index_forever, retrieve
 from .store import LimitError, Store
 
 
@@ -340,15 +340,14 @@ def create_app(settings=None, provider_factory=CompatibleProvider):
         try:
             provider = request.app.state.provider
             sources = await retrieve(store, provider, payload.question, payload.previous_question)
-            if not sources:
+            if not sources and not store.has_indexed_chunks():
                 raise HTTPException(409, "There are no indexed documents in this pilot yet.")
-            reply = await provider.answer(payload.question, sources, payload.previous_question)
+            answer, cited = await grounded_answer(store, provider, payload.question, payload.previous_question, sources)
             if invite and not store.invite(token):
                 raise HTTPException(403, "This link is expired or revoked.")
-            cited = resolve_citations(store, reply, sources)
             completed = True
             return {
-                "answer": reply.answer if cited else None,
+                "answer": answer,
                 "citations": cited,
                 "remaining": remaining,
             }
