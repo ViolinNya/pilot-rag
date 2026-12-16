@@ -14,8 +14,8 @@ LEGACY_DIMENSIONS = 512
 MAX_EMBEDDING_DIMENSIONS = 8192
 
 
-def api_base(variable, default):
-    value = (os.getenv(variable) or default).strip().rstrip("/")
+def api_base(variable, value, default):
+    value = (value or default).strip().rstrip("/")
     try:
         url = urlsplit(value)
         if (
@@ -48,19 +48,20 @@ class ModelSettings:
     extractive_chat: bool = False
 
     @classmethod
-    def from_env(cls):
-        chat_url = api_base("OPENAI_BASE_URL", OPENAI_URL)
-        embedding_url = api_base("EMBEDDING_BASE_URL", chat_url)
-        chat_key = os.getenv("OPENAI_API_KEY", "").strip()
-        embedding_key = os.getenv("EMBEDDING_API_KEY", "").strip() or (
+    def from_env(cls, env=None):
+        env = os.environ if env is None else env
+        chat_url = api_base("OPENAI_BASE_URL", env.get("OPENAI_BASE_URL"), OPENAI_URL)
+        embedding_url = api_base("EMBEDDING_BASE_URL", env.get("EMBEDDING_BASE_URL"), chat_url)
+        chat_key = env.get("OPENAI_API_KEY", "").strip()
+        embedding_key = env.get("EMBEDDING_API_KEY", "").strip() or (
             chat_key if embedding_url == chat_url else ""
         )
-        chat_model = (os.getenv("CHAT_MODEL") or DEFAULT_CHAT_MODEL).strip()
-        embedding_model = (os.getenv("EMBEDDING_MODEL") or DEFAULT_EMBEDDING_MODEL).strip()
+        chat_model = (env.get("CHAT_MODEL") or DEFAULT_CHAT_MODEL).strip()
+        embedding_model = (env.get("EMBEDDING_MODEL") or DEFAULT_EMBEDDING_MODEL).strip()
         if not chat_model or not embedding_model:
             raise RuntimeError("CHAT_MODEL and EMBEDDING_MODEL must contain model IDs.")
         dimensions = None
-        requested = os.getenv("EMBEDDING_DIMENSIONS", "").strip()
+        requested = env.get("EMBEDDING_DIMENSIONS", "").strip()
         if requested:
             if not re.fullmatch(r"[0-9]{1,4}", requested) or not 1 <= int(requested) <= MAX_EMBEDDING_DIMENSIONS:
                 raise RuntimeError(f"EMBEDDING_DIMENSIONS must be between 1 and {MAX_EMBEDDING_DIMENSIONS}.")
@@ -71,8 +72,8 @@ class ModelSettings:
             chat=Endpoint(chat_url, chat_model, chat_key),
             embeddings=Endpoint(embedding_url, embedding_model, embedding_key),
             dimensions=dimensions,
-            index_revision=os.getenv("EMBEDDING_INDEX_REVISION", "").strip(),
-            extractive_chat=os.getenv("CHAT_EXTRACTIVE", "").strip() == "1",
+            index_revision=env.get("EMBEDDING_INDEX_REVISION", "").strip(),
+            extractive_chat=env.get("CHAT_EXTRACTIVE", "").strip() == "1",
         )
 
     @property

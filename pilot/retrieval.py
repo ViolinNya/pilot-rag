@@ -106,6 +106,21 @@ def extract_page(payload, number):
     return out.getvalue()
 
 
+async def index_document(store, provider, document):
+    pieces = await asyncio.to_thread(extract_pieces, document["payload"], document["kind"])
+    vectors = await provider.embed([piece.text for piece in pieces])
+    store.finish_document(document["id"], pieces, vectors)
+
+
+def resolve_citations(store, reply, sources):
+    selected = list(dict.fromkeys(reply.citations))
+    if not reply.answer.strip() or not selected or not all(1 <= i <= len(sources) for i in selected):
+        return []
+    ids = [sources[i - 1]["id"] for i in selected]
+    current = store.sources(ids)
+    return [current[chunk_id] for chunk_id in ids] if all(chunk_id in current for chunk_id in ids) else []
+
+
 async def index_forever(store, provider, wake):
     while True:
         wake.clear()
@@ -114,9 +129,7 @@ async def index_forever(store, provider, wake):
             await wake.wait()
             continue
         try:
-            pieces = await asyncio.to_thread(extract_pieces, document["payload"], document["kind"])
-            vectors = await provider.embed([piece.text for piece in pieces])
-            store.finish_document(document["id"], pieces, vectors)
+            await index_document(store, provider, document)
         except (DocumentError, ProviderError, LimitError) as error:
             store.fail_document(document["id"], str(error))
         except Exception as error:

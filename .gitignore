@@ -1,4 +1,5 @@
 .env
+pilot-rag.local.json
 .venv/
 __pycache__/
 *.pyc

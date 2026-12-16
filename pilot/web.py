@@ -21,7 +21,7 @@ from .config import Settings
 from .connector import build_connector
 from .demo import PDF_NAME, QUESTION as DEMO_QUESTION, demo_documents
 from .provider import CompatibleProvider, ProviderError, check_connection
-from .retrieval import extract_page, index_forever, retrieve
+from .retrieval import extract_page, index_forever, resolve_citations, retrieve
 from .store import LimitError, Store
 
 
@@ -345,13 +345,7 @@ def create_app(settings=None, provider_factory=CompatibleProvider):
             reply = await provider.answer(payload.question, sources, payload.previous_question)
             if invite and not store.invite(token):
                 raise HTTPException(403, "This link is expired or revoked.")
-            selected = list(dict.fromkeys(reply.citations))
-            cited = []
-            if reply.answer.strip() and selected and all(1 <= i <= len(sources) for i in selected):
-                ids = [sources[i - 1]["id"] for i in selected]
-                current = store.sources(ids)
-                if all(chunk_id in current for chunk_id in ids):
-                    cited = [current[chunk_id] for chunk_id in ids]
+            cited = resolve_citations(store, reply, sources)
             completed = True
             return {
                 "answer": reply.answer if cited else None,

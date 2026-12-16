@@ -13,17 +13,33 @@ from threading import Thread
 import httpx
 
 
-PASSWORD = "unpublished-release-smoke-test"
 TOKEN = "release-smoke-test-token-for-loopback-only"
 FACT = "The handbook's approval code is MAPLE-942."
 DEMO_FACT = "The Atlas pilot launches on Tuesday at 16:30 UTC."
+CONFIG_NAME = "pilot-rag.local.json"
+TERMS = ("launch", "review", "support", "ctl-401", "ctl-410", "e-104", "e-140", "kit-a17", "kit-a71")
+EVAL_FACTS = {
+    "What weekday and UTC time does the Atlas pilot launch?": DEMO_FACT,
+    "How many minutes before the Atlas pilot launch does the review start?": "The launch review starts 30 minutes beforehand.",
+    "What email address handles Atlas pilot support requests?": "support@example.com",
+    "What is the warranty term for CTL-401?": "The CTL-401 controller has a 24-month warranty.",
+    "What should I do before restarting the gateway for E-104?": "reseat the upstream cable",
+    "Which replacement filter SKU does KIT-A71 use?": "FLT-230",
+    "What is the annual price of the Atlas pilot in euros?": "",
+    "What is the warranty term for CTL-999?": "",
+    "When does the Atlas pilot launch?": DEMO_FACT,
+}
 
 
 class ModelHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/v1/embeddings" and request["model"] == "smoke-embed":
-            result = {"data": [{"embedding": [1, 0]} for _ in request["input"]]}
+            result = {"data": [
+                {"embedding": [1, *(int(term in value.lower()) for term in TERMS)]} for value in request["input"]
+            ]}
+        elif self.path == "/v1/chat/completions" and request["model"] == "smoke-no-citations":
+            result = {"choices": [{"message": {"content": "NO_ANSWER"}}]}
         elif self.path == "/v1/chat/completions" and request["model"] == "smoke-chat":
             messages = request["messages"]
             if len(messages) == 1:
@@ -31,9 +47,11 @@ class ModelHandler(BaseHTTPRequestHandler):
                 content = "READY"
             else:
                 context = json.loads(messages[1]["content"])
-                fact = DEMO_FACT if context["question"] == "When does the Atlas pilot launch?" else FACT
-                source = next(item["number"] for item in context["excerpts"] if fact in item["text"])
-                content = f"{fact} [{source}]"
+                fact = EVAL_FACTS.get(context["question"], FACT)
+                content = "NO_ANSWER"
+                if fact:
+                    source = next(item["number"] for item in context["excerpts"] if fact in item["text"])
+                    content = f"{fact} [{source}]"
             result = {"choices": [{"message": {"content": content}}]}
         else:
             self.send_error(404)
@@ -74,14 +92,17 @@ def wait_for_health(process, client):
     raise RuntimeError("The packaged server did not start.")
 
 
-def check_pilot(process, origin):
+def check_pilot(process, origin, config_path):
     with httpx.Client(base_url=origin, trust_env=False, follow_redirects=True) as admin:
         wait_for_health(process, admin)
+        values = json.loads(config_path.read_text(encoding="utf-8"))
+        assert values["CHAT_MODEL"] == "smoke-chat" and values["EMBEDDING_MODEL"] == "smoke-embed"
+        assert len(values["ADMIN_PASSWORD"]) >= 16
         sign_in = admin.get("/")
         assert "Sign in" in sign_in.text
         assert admin.get("/static/style.css").is_success
         assert admin.post("/admin/check-connection", data={"csrf": csrf(sign_in)}).status_code == 403
-        page = admin.post("/login", data={"password": PASSWORD, "csrf": csrf(sign_in)})
+        page = admin.post("/login", data={"password": values["ADMIN_PASSWORD"], "csrf": csrf(sign_in)})
         token = csrf(page)
         assert admin.post("/admin/check-connection", data={"csrf": "wrong"}).status_code == 403
         checks = admin.post("/admin/check-connection", data={"csrf": token}).raise_for_status().json()
@@ -143,22 +164,38 @@ def verify(executable):
     origin = f"http://127.0.0.1:{port}"
     with compatible_api() as upstream, TemporaryDirectory(prefix="pilot-rag-smoke-") as directory:
         data_dir = Path(directory)
-        env = dict(os.environ, ADMIN_PASSWORD=PASSWORD, DATA_DIR=str(data_dir), HOST="127.0.0.1",
-                   PORT=str(port), PUBLIC_BASE_URL=origin, OPENAI_BASE_URL=upstream, OPENAI_API_KEY="",
-                   CHAT_MODEL="smoke-chat", EMBEDDING_BASE_URL="", EMBEDDING_MODEL="smoke-embed",
-                   EMBEDDING_API_KEY="", EMBEDDING_DIMENSIONS="", PILOT_MCP_TOKEN=TOKEN, NO_PROXY="127.0.0.1",
+        env = {key: value for key, value in os.environ.items() if not key.startswith(
+            ("ADMIN_PASSWORD", "OPENAI_", "CHAT_", "EMBEDDING_", "PILOT_MCP_", "RAILWAY_")
+        ) and key != "DATA_DIR"}
+        env.update(HOST="127.0.0.1", PORT=str(port), PUBLIC_BASE_URL=origin, PILOT_MCP_TOKEN=TOKEN, NO_PROXY="127.0.0.1",
                    PILOT_DROP_PRIVILEGES="0")
         log_path = data_dir / "server.log"
+        config_path = executable.parent / CONFIG_NAME
         try:
             with log_path.open("wb") as log:
-                process = subprocess.Popen([str(executable)], cwd=executable.parent, env=env,
-                                           stdout=log, stderr=subprocess.STDOUT)
+                process = subprocess.Popen([str(executable), "setup"], cwd=data_dir, env=env,
+                                           stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.PIPE)
                 try:
-                    check_pilot(process, origin)
+                    process.stdin.write(f"{upstream}\nsmoke-chat\n\n\nsmoke-embed\n".encode())
+                    process.stdin.close()
+                    check_pilot(process, origin, config_path)
                 finally:
                     if process.poll() is None:
                         process.terminate()
                     process.wait(timeout=10)
+            saved = config_path.read_bytes()
+            result = subprocess.run([str(executable), "evaluate", "--json"], cwd=data_dir, env=env,
+                                    capture_output=True, text=True, timeout=60)
+            assert result.returncode == 0, (result.stderr, result.stdout)
+            metrics = json.loads(result.stdout)["metrics"]
+            assert metrics["answers_with_correct_citations"] == 6 and metrics["correct_refusals"] == 2, metrics
+            assert metrics["identifier_exact_hit_at_1"] == 3, metrics
+            negative = subprocess.run([str(executable), "evaluate", "--json"], cwd=data_dir,
+                                      env=dict(env, CHAT_MODEL="smoke-no-citations"),
+                                      capture_output=True, text=True, timeout=60)
+            assert negative.returncode == 1, (negative.stderr, negative.stdout)
+            assert json.loads(negative.stdout)["metrics"]["answers_with_correct_citations"] == 0
+            assert config_path.read_bytes() == saved
         except Exception:
             print(log_path.read_text(errors="replace"), flush=True)
             raise

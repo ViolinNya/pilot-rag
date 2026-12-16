@@ -24,25 +24,21 @@ Download and extract the archive for your operating system and CPU from [GitHub 
 
 macOS builds use ad hoc signing. Windows builds are unsigned.
 
-Open a terminal in the extracted folder. Set a unique administrator password of at least 16 characters and the key for your model provider. Use the same environment variables described below for a custom API or MCP. Start Pilot RAG and open [http://localhost:8000](http://localhost:8000) in your browser.
+Open a terminal in the extracted folder and run `setup`. Enter the chat and embedding model details for your provider. The default endpoint is OpenAI. API keys are entered without echo. Setup generates an administrator password, saves the local configuration, and starts the app at [http://localhost:8000](http://localhost:8000).
 
 Windows (PowerShell):
 
 ```powershell
-$env:ADMIN_PASSWORD = '<your-admin-password>'
-$env:OPENAI_API_KEY = '<your-api-key>'
-.\pilot-rag.exe
+.\pilot-rag.exe setup
 ```
 
 macOS and Linux:
 
 ```sh
-export ADMIN_PASSWORD='<your-admin-password>'
-export OPENAI_API_KEY='<your-api-key>'
-./pilot-rag
+./pilot-rag setup
 ```
 
-SQLite and the uploaded files are stored in the `data` directory by default. To upgrade to a new archive, set `DATA_DIR` to the absolute path of your existing data directory before starting the new version.
+Subsequent runs use `pilot-rag` without arguments. The executable reads `pilot-rag.local.json` next to it, and environment variables take precedence over values in the file. The file contains deployment secrets and is for local use. Keep it private. SQLite and uploads are stored in `data` next to the executable after setup. To upgrade, copy the configuration and `data` directory to the new extracted folder, or set `DATA_DIR` to the absolute path of the existing data directory.
 
 ## Run locally with Docker or Python
 
@@ -60,6 +56,14 @@ docker compose up --build -d
 Open [http://localhost:8000](http://localhost:8000) and sign in. The `pilot-data` Docker volume stores SQLite and the uploaded files. Local links are for testing on your machine. Use the Railway HTTPS domain for a link you can send to a customer.
 
 For development with Python 3.12, install `requirements.txt` in a virtual environment. Set `ADMIN_PASSWORD` and the model provider variables in your environment, then run `python -m pilot`. `DATA_DIR` defaults to `data`.
+
+## Evaluate retrieval and citations
+
+Run `pilot-rag evaluate` after setup, or run `python -m pilot evaluate` with the provider variables set. In PowerShell, use `.\pilot-rag.exe evaluate`. Add `--json` for a report with model IDs, expected locations, retrieved ranks, visible answers, and returned citations.
+
+The `atlas-v1` suite indexes sample files in a temporary SQLite database and uses the configured provider. Six questions check PDF pages, Markdown headings, and facts in the answer. Two questions check that Pilot RAG withholds an answer when the documents contain no supporting information. The evaluation uses the same retrieval and citation checks as guest chat and exits with status `1` when a case fails, or `2` if configuration or a provider request fails.
+
+The report includes semantic Hit@1 and Hit@6 and a separate exact identifier baseline for similar-looking SKUs and error codes. An exact match with a lower rank number than the semantic result identifies a case worth testing with exact-term search. The baseline uses exact token boundaries on the sample index. Guest chat uses semantic retrieval.
 
 ## Share your first pilot
 
