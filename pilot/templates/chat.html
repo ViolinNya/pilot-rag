@@ -5,7 +5,10 @@
 {% if preview %}<nav aria-label="Workspace"><a href="/admin">Back to documents</a></nav>{% endif %}
 {% endblock %}
 {% block content %}
-<h1>Ask your documents</h1>
+<div class="chat-heading">
+  <h1>Ask your documents</h1>
+  <button id="download-chat" class="secondary" type="button" disabled>Download Markdown</button>
+</div>
 <p id="quota" class="muted" {% if remaining is none %}hidden{% endif %}>
   {% if remaining is not none %}{{ remaining }} questions remaining{% endif %}
 </p>

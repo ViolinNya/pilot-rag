@@ -71,6 +71,7 @@ The report compares the rankings used by guest chat with a semantic-only baselin
 2. Upload PDFs with selectable text or UTF-8 Markdown. To try the flow with sample documents, choose **Load demo documents**, wait until the files show **Ready**, and select **Try the sample question**. The launch date is on page 2 of the sample PDF. Use **Preview chat** to ask about your own documents.
 3. Under **Guest access**, set an expiration and question limit, select **Create link**, and copy the link. Try it in a private browser window.
 4. Open a reference to see its excerpt. PDF references also link to the cited page. Use **Revoke** to close access through a guest link.
+5. Select **Download Markdown** in guest chat or preview to save the completed questions, answers, and cited excerpts from the current page. References include document names, PDF pages or Markdown sections, and source links. Pilot RAG builds the file in your browser. Source links require active access to the pilot.
 
 Guest chat and MCP search match identifiers such as `CTL-401`, `E-104`, `ERR_502`, and `0x80070005` as whole, case-insensitive tokens in indexed text. When the current question contains a code, search uses only excerpts containing a requested code. If any requested code is absent, chat returns no answer and MCP search returns an empty result. Questions without a code use semantic search. Existing documents support exact lookup as soon as the app is upgraded.
 

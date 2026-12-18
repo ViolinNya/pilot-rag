@@ -130,13 +130,16 @@ def check_pilot(process, origin, config_path):
         assert "Try the sample question" in state["demo"]
         preview = admin.get("/chat?preview=true&demo=true").raise_for_status()
         assert ">When does the Atlas pilot launch?</textarea>" in preview.text
+        assert 'id="download-chat"' in preview.text and "Download Markdown" in preview.text
         invite = admin.post("/admin/invites", data={
             "csrf": token, "lifetime": 24, "question_limit": 10,
         }).raise_for_status().json()
 
     question = "What is the handbook's approval code?"
     with httpx.Client(base_url=origin, trust_env=False, follow_redirects=True) as guest:
-        assert guest.get(invite["url"]).raise_for_status().url.path == "/chat"
+        chat = guest.get(invite["url"]).raise_for_status()
+        assert chat.url.path == "/chat" and 'id="download-chat"' in chat.text
+        assert 'downloadTranscript' in guest.get("/static/chat.js").raise_for_status().text
         answer = guest.post("/chat/question", json={"question": question}).raise_for_status().json()
         assert answer["answer"] == FACT and answer["remaining"] == 9, answer
         source, = answer["citations"]

@@ -195,7 +195,9 @@ button:disabled, button:disabled:hover {
   flex-direction: column;
   min-height: min(540px, calc(100dvh - 64px));
 }
-#quota { color: var(--muted); font-size: .875rem; }
+.chat-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem 1rem; }
+.chat-heading h1 { margin-bottom: 0; }
+#quota { margin-top: .45rem; color: var(--muted); font-size: .875rem; }
 .conversation {
   display: flex;
   flex: 1;
